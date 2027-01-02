@@ -687,11 +687,11 @@ pub const COMMANDS: &[CommandDoc] = &[
         ])
         .music("tab notes"),
     C::new(&["tuning"], "Fretted instruments", Here,
-        "The tuning of a fretted part from here on: a named preset, or every string from the lowest up in scientific pitch. A change after the start prints the new tuning above the staff.",
+        "The strings of a fretted instrument, violin, viola, cello or double bass from here on: a named preset, or every string from the lowest up in scientific pitch. Bowed strings that are all moved by the same interval make a transposing instrument, such as a double bass in solo tuning (see `scordatura.notation`). A change after the start prints the new tuning above the staff.",
         "#tuning(preset: drop-d) d,4 a d f")
         .params(&[
-            named("preset", "standard | drop-d | dadgad | open-g | …", "A named tuning for this instrument; see the tuning list."),
-            named("strings", "string", "Open strings from the lowest up, such as `\"D2 A2 D3 G3 B3 E4\"`. `G4/5` is a string that starts at fret 5, like a banjo's fifth string."),
+            named("preset", "standard | solo | viennese | drop-d | dadgad | open-g | …", "A named tuning for this instrument; see the tuning list."),
+            named("strings", "string", "Open strings from the lowest up, such as `\"D2 A2 D3 G3 B3 E4\"`. `G4/5` is a string that starts at fret 5, like a banjo's fifth string, and `E1+C1` a double bass's E string with an extension down to C."),
         ]).object(),
     C::new(&["capo"], "Fretted instruments", Here,
         "Put a capo on (or take it off with `fret: 0`) from here on, also in the middle of a bar. Tab frets count from the capo; the notation follows `capo.notation`.",

@@ -222,7 +222,7 @@ fn frets(stretches: &[&Stretch], by_id: &FretsById) -> Frets {
         let tuned = own.is_some_and(|f| f.tunings.iter().any(|t| t.0 == s.from));
         if i > 0 {
             if !tuned {
-                out.tunings.push((s.from, own.and_then(|f| f.tuning_at(s.from)).unwrap_or(crate::fretted::Tuning { strings: vec![], frets: 0 })));
+                out.tunings.push((s.from, own.and_then(|f| f.tuning_at(s.from)).unwrap_or(crate::fretted::Tuning { strings: vec![], frets: 0, extension: None })));
             }
             out.capos.push((s.from, own.map_or(0, |f| f.capo_at(s.from))));
             out.positions.push((s.from, None));

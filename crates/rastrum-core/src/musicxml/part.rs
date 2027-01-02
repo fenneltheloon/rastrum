@@ -17,7 +17,7 @@ use super::{Exported, STAFF_TENTHS};
 use crate::ast::{BarType, Markup, Placement, SymbolKind};
 use crate::instruments::{ClefKind, Family, Instrument, StaffGrouping};
 use crate::layout::Notated;
-use crate::model::{capo_interval, used_transposition, Bar, Event, EvKind, Mark, Measure, Part, Score, Staff, TimeSig, TimeSymbol, Voice};
+use crate::model::{capo_interval, Bar, Event, EvKind, Mark, Measure, Part, Score, Staff, TimeSig, TimeSymbol, Voice};
 use crate::pitch::{Frac, Interval, Key, Mode, STEP_NAMES};
 use crate::style::{ChordStaves, Style};
 use crate::tweak::{self, Obj, Tweak};
@@ -245,6 +245,7 @@ impl<'a> PartWriter<'a> {
                 f.tunings.iter().for_each(|t| add(t.0));
                 f.capos.iter().for_each(|t| add(t.0));
             }
+            self.part.bowed_tunings().for_each(|t| add(t.0));
         }
         self.part.changes.iter().for_each(|c| add(c.time));
         self.score.measures.iter().for_each(|m| add(m.start));
@@ -310,7 +311,7 @@ impl<'a> PartWriter<'a> {
         if std::ptr::eq(inst, self.part.instrument_on(place, bar)) {
             st.chord_transposition_at(t).add(capo.neg())
         } else {
-            used_transposition(inst, self.score.concert).add(capo).neg()
+            self.part.transposition(inst, t, self.score.concert).add(capo).neg()
         }
     }
 
@@ -536,7 +537,7 @@ impl<'a> PartWriter<'a> {
                 prev = iv;
             }
             // In a score at concert pitch: how the part of its own reads.
-            let own = self.part.instrument_on(st.place.as_ref(), t).transposition;
+            let own = self.part.transposition(self.part.instrument_on(st.place.as_ref(), t), t, false);
             let own = if self.score.concert && own.octaves().is_none() { own } else { Interval::UNISON };
             if own != in_part && !st.percussion {
                 let mut x = Xml::at(4);

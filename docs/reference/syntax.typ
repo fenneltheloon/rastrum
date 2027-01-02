@@ -264,6 +264,8 @@ Each line is explained in full on the page it links to, or in the guide.
   [a group of tab notes],
   [`#tab(show: tab)` `#tuning(preset: drop-d)` `#capo(fret: 2)` `#position(fret: 5)`],
   [staves, tuning, capo and hand position of a fretted part],
+  [`#tuning(preset: solo)` `#tuning(strings: "E1+C1 A1 D2 G2")`],
+  [the strings of a violin, viola, cello or double bass, see #cross-link("/guide/scordatura.typ")[String tunings and scordatura]],
   [`c4 #slide d` `#slide(out: down)` `#gliss(wavy)` `#vibrato` `#let-ring`],
   [slide to the next note or away from the note, glissando, vibrato, open ties; `#vibrato[ … ]` and `#let-ring[ … ]` go over a passage],
   [`g4 #bend a` `#bend(1/2)` `#prebend(1)` `#palm-mute[ … ]` `#harmonic[c''4 g]` `#harmonic(artificial)[a]`],

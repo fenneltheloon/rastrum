@@ -699,6 +699,14 @@ style_group!(CapoStyle, "capo", "Capo", "How a capo changes the notation of fret
     roman: bool = true; "Number capo frets in Roman numerals (Capo II) rather than Arabic (Capo 2)."
 });
 
+style_group!(ScordaturaStyle, "scordatura", "Scordatura", "How bowed strings with a `#tuning(…)` of their own are written. The text is the `tuning` element." {
+    notation: String = s("auto"); "`auto`: as fingered where every string is moved by the same interval (solo tuning on the double bass), which makes a transposing instrument of it, and otherwise at sounding pitch. `fingered`: always as if the strings had their usual tuning. `sounding`: always as it sounds. A score at concert pitch shows the sounding pitch whatever this says."
+    label: String = s("staff"); "How the tuning is announced at the start: `staff` (the open strings on a small staff), `text` (the strings that change, `IV = E♭`) or `none`. A change later in the music is always in words, unless this is `none`."
+    text: String = s("auto"); "The words before the open strings: `auto` (Scordatura, Solo tuning or Viennese tuning), or your own. Empty for none."
+    strings: String = s("auto"); "Which strings are marked where notes are written as fingered and the strings are not all moved alike: `auto` (a note that is not on the string its notation implies, the highest that has it), `always` or `never`."
+    staff_size: f64 = 0.65; "Size of the small staff, relative to the part's."
+});
+
 style_group!(PedalStyle, "pedals", "Harp pedals", "How harp pedal settings (`#pedals`) are printed and checked." {
     opening: String = s("diagram"); "A full setting (all seven pedals, as at the start): `diagram` (the pedal diagram) or `names` (D C♯ B♭ E♭ F G A)."
     changes: String = s("names"); "A change of some pedals: `names` (C♯ F♮) or `diagram` (the whole setting again as a diagram)."
@@ -898,6 +906,7 @@ pub struct Style {
     pub tab: TabStyle,
     pub techniques: TechniqueStyle,
     pub capo: CapoStyle,
+    pub scordatura: ScordaturaStyle,
     pub pedals: PedalStyle,
     pub levers: LeverStyle,
     pub registration: RegistrationStyle,
@@ -963,6 +972,7 @@ impl Style {
             TabStyle::group_doc(),
             TechniqueStyle::group_doc(),
             CapoStyle::group_doc(),
+            ScordaturaStyle::group_doc(),
             PedalStyle::group_doc(),
             LeverStyle::group_doc(),
             RegistrationStyle::group_doc(),
@@ -1211,6 +1221,7 @@ const CATEGORY_OF_GROUP: &[(&str, Category)] = {
         ("tab", Engraving),
         ("techniques", Engraving),
         ("capo", Notation),
+        ("scordatura", Notation),
         ("pedals", Notation),
         ("levers", Notation),
         ("registration", Engraving),
@@ -1303,6 +1314,8 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("techniques.let-ring-text", Notation),
         ("techniques.pinch-text", Notation),
         ("capo.roman", Engraving),
+        ("scordatura.label", Engraving),
+        ("scordatura.staff-size", Engraving),
         ("pedals.placement", Engraving),
         ("pedals.stack", Engraving),
         ("pedals.enclosure", Engraving),
@@ -1514,6 +1527,9 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("chords.stacked-align", &["bottom", "middle", "top"]),
     ("tab.tie-style", &["solid", "dashed"]),
     ("capo.notation", &["transposed", "sounding"]),
+    ("scordatura.notation", &["auto", "fingered", "sounding"]),
+    ("scordatura.label", &["staff", "text", "none"]),
+    ("scordatura.strings", &["auto", "always", "never"]),
     ("pedals.opening", &["diagram", "names"]),
     ("pedals.changes", &["names", "diagram"]),
     ("pedals.placement", &["between", "above", "below"]),

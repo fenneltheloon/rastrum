@@ -3894,9 +3894,10 @@ impl<'l> Parser<'l> {
         };
         let label = if name == "sul" {
             let t = arg.text.to_lowercase();
-            let ok = matches!(t.as_str(), "c" | "d" | "e" | "f" | "g" | "a" | "b") || t.parse::<u8>().is_ok_and(|n| (1..=12).contains(&n));
+            let named = t.is_char_boundary(1) && t.starts_with(|c| matches!(c, 'a'..='g')) && (t.len() == 1 || crate::pitch::parse_alter(&t[1..]).is_some_and(|a| a.abs() == 1));
+            let ok = named || t.parse::<u8>().is_ok_and(|n| (1..=12).contains(&n));
             if !ok {
-                self.arg_error(&arg, format!("expected a string, found `{}`", arg.text)).help("a letter (`g`, `d`, `a`, `e`, `c`) or a number from the highest string (`4`)");
+                self.arg_error(&arg, format!("expected a string, found `{}`", arg.text)).help("a letter (`g`, `d`, `a`, `e`, `c`), with its accidental on a retuned string (`fs`), or a number from the highest string (`4`)");
                 return;
             }
             t
@@ -5538,7 +5539,7 @@ impl<'l> Parser<'l> {
                 let preset = call.get(0, "preset").map(|a| a.text.clone()).filter(|_| call.named("strings").is_none());
                 let strings = call.named("strings").map(|a| a.text.clone());
                 if preset.is_none() && strings.is_none() {
-                    self.error(start, "expected `#tuning(preset: drop-d)` or `#tuning(strings: \"D2 A2 D3 G3 B3 E4\")`").code(E0008);
+                    self.error(start, "expected `#tuning(preset: drop-d)` or `#tuning(strings: \"D2 A2 D3 G3 B3 E4\")`, with every string from the lowest up").code(E0008);
                     return None;
                 }
                 Command::Tuning { preset, strings, span: self.sp(start) }

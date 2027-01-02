@@ -291,10 +291,10 @@ elements = ["fingering", "fingering-diagram", "string-number", "pluck", "positio
 
 [[category.topic]]
 key = "tablature"
-title = "Tablature, tuning and capo"
-doc = "Fretted instruments: tab staves, tunings and the capo."
+title = "Tablature, tunings and capo"
+doc = "Tab staves, the capo, and the tunings of fretted and bowed strings."
 commands = ["tab", "tuning", "capo"]
-groups = ["tab", "capo"]
+groups = ["tab", "capo", "scordatura"]
 elements = ["tab", "tuning", "slur-letter"]
 
 [[category.topic]]

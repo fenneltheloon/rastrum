@@ -504,7 +504,10 @@ fn link_span(l: &SourceLink, score: &crate::model::Score) -> Option<crate::ast::
         Drawn::Part => staff.map(|s| s.sources.part),
         Drawn::Tuning(t) | Drawn::Capo(t) => {
             let st = staff?;
-            let fr = score.parts.get(st.part)?.frets.as_ref()?;
+            let part = score.parts.get(st.part)?;
+            let Some(fr) = part.frets.as_ref() else {
+                return part.bowed.iter().flat_map(|b| &b.1.tuning_spans).find(|x| x.0 == t).map(|x| x.1).or(Some(st.sources.part)).and_then(written);
+            };
             let (first, second) = if matches!(l.what, Drawn::Tuning(_)) { (&fr.tuning_spans, &fr.capo_spans) } else { (&fr.capo_spans, &fr.tuning_spans) };
             // The opening label holds both: the tuning, else the capo.
             let exact = |list: &[(crate::pitch::Frac, crate::ast::Span)]| list.iter().find(|x| x.0 == t).map(|x| x.1);

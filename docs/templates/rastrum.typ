@@ -307,8 +307,9 @@
   ..rows.flatten(),
 )
 
-/// The built-in tuning presets, by instrument.
-#let tunings-reference() = _table(3, ([Instruments], [Preset], [Strings, lowest first]), rastrum.tunings().map(t => (
+/// The built-in tuning presets, by instrument: all, or those of bowed
+/// (`true`) or fretted (`false`) instruments.
+#let tunings-reference(bowed: auto) = _table(3, ([Instruments], [Preset], [Strings, lowest first]), rastrum.tunings().filter(t => bowed == auto or t.bowed == bowed).map(t => (
   t.instruments.map(raw).join([, ]), raw(t.name), t.strings,
 )))
 

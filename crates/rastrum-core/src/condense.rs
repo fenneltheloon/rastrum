@@ -454,7 +454,7 @@ fn merge(parts: &[Part], staves: &[Arc<Staff>], group: &[usize], alike: &[&'stat
     // player are not the other's.
     // Only where they play on the shared staff: a player on the mandolin
     // elsewhere can still share with one who stays on the guitar.
-    let strung = |p: usize, t: Frac| parts[p].frets.as_ref().map(|f| (f.tuning_at(t), f.capo_at(t)));
+    let strung = |p: usize, t: Frac| (parts[p].frets.as_ref().map(|f| (f.tuning_at(t), f.capo_at(t))), parts[p].read_as(t, concert, style));
     for (st, &p) in players.iter().zip(group) {
         let mut played = st.voices.iter().filter(|v| !v.cue).flat_map(|v| &v.events).filter(|e| here[e.measure] && sounds(e));
         if played.any(|e| strung(p, e.time) != strung(group[0], e.time)) {

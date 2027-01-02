@@ -465,7 +465,9 @@ In a dynamics, chords or global line, where everything is a spacer, a duration
 on its own is a spacer and needs nothing before it: `#dynamics[ 2 2-< | 1-f ]`.
 "##;
 E0201, "tablature", r##"Tab notes (`3v5`: fret 3 on string 5) and the commands `#tuning`, `#capo`
-and `#tab` need a fretted instrument with that string.
+and `#tab` need a fretted instrument with that string. `#tuning` also takes
+bowed strings; its presets are those of the instrument, and only a double bass
+has an extension (`E1+C1`).
 
 ```rastrum,fail
 #part(guitar)[ 3v9 ]
