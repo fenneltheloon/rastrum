@@ -63,4 +63,6 @@ zstd = { version = "0.13", default-features = false }
 syntect = { version = "5.3", default-features = false, features = ["parsing", "yaml-load", "regex-fancy"] }
 
 [build-dependencies]
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
+typst-assets = { version = "0.15.1", features = ["fonts"] }
 zstd = { version = "0.13", default-features = false }

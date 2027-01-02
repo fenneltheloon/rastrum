@@ -280,9 +280,24 @@ enum Cmd {
         #[command(subcommand)]
         action: Option<VersionsAction>,
     },
+    /// List the fonts to download for languages and for music
+    Fonts {
+        #[command(subcommand)]
+        action: Option<FontsAction>,
+    },
     /// Print the version
     #[command(hide = true)]
     Version,
+}
+
+#[derive(Subcommand, Debug)]
+enum FontsAction {
+    /// Download fonts into your font folder
+    Install {
+        /// Languages and music fonts, by tag or name: ja, hebrew, leland
+        #[arg(value_name = "NAME", required = true)]
+        names: Vec<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -547,6 +562,7 @@ pub fn parse_args(argv: impl IntoIterator<Item = String>) -> Result<Args, clap::
                 Some(VersionsAction::Remove { unwanted }) => Action::Remove(unwanted),
             }
         }
+        Cmd::Fonts { action } => a.install_fonts = action.map(|FontsAction::Install { names }| names),
         Cmd::Lsp | Cmd::Session | Cmd::Version => {}
     }
     Ok(a)

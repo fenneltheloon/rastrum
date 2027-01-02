@@ -183,10 +183,12 @@ The choice is greyed out when no suitable `typst` is on your `PATH`.
 == Fonts
 <fonts-the-installer-downloads>
 Bravura, for the music, and Noto Serif, for text in the Latin, Greek and
-Cyrillic scripts, are in the `rastrum` binary, with Noto Sans and Noto Music. The
+Cyrillic scripts, are in the `rastrum` binary, with Noto Sans, Noto Music and two fonts for code and equations. The
 font screens show them at the top as #emph[built in], with nothing to choose. The installer downloads others
 if you choose them, and needs `curl` (part of Windows and macOS) or
-`wget` for that.
+`wget` for that. To add fonts later, run `rastrum fonts install` with the names of languages and
+music fonts, such as `rastrum fonts install ja leland` (see
+#cross-link("/integration/cli.typ", reference: <rastrum-fonts>)[`rastrum fonts`]).
 
 #strong[Languages.] Each language gets the Noto font of its script, the serif design where
 there is one, to match Noto Serif. Rastrum then uses it by itself for the
@@ -279,7 +281,7 @@ Steinberg, RISM and Sebastian's authors), under the SIL Open Font
 License, except MScore, which is under the GNU GPL with an exception for
 documents that use the font: your scores are not affected. The installer fetches one fixed version of each and checks its SHA-256,
 and leaves alone a font that is already there. If a download fails, the
-rest of the installation goes on; run the installer again for that font.
+rest of the installation goes on; get that font afterwards with `rastrum fonts install`.
 
 == What it sets up in each editor
 <what-it-sets-up-in-each-editor>

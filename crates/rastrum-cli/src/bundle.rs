@@ -26,21 +26,23 @@ pub const PKG_VERSION: &str = env!("RASTRUM_TYPST_PACKAGE_VERSION");
 /// Symbols block) in text. Serif and Sans are
 /// variable fonts, so every weight from 100 to 900 and every width from
 /// 62.5% to 100% is available (`#set text(weight: 300, stretch: 87.5%)`).
+/// Last, the fonts Typst sets code and equations in unless told otherwise.
 /// See `assets/fonts/README.md`.
 ///
 /// The files are stored compressed with zstd (see build.rs), which halves
 /// what they add to the binary, and unpacked once, on first use.
 macro_rules! noto {
     ($($file:literal),* $(,)?) => {
-        [$((concat!($file, ".ttf"), include_bytes!(concat!(env!("OUT_DIR"), "/", $file, ".ttf.zst")) as &[u8])),*]
+        [$((concat!($file), include_bytes!(concat!(env!("OUT_DIR"), "/", $file, ".zst")) as &[u8])),*]
     };
 }
 
 /// The bundled fonts: file name and compressed data.
-pub static FONTS: [(&str, &[u8]); 5] = noto![
-    "NotoSerif[wdth,wght]", "NotoSerif-Italic[wdth,wght]",
-    "NotoSans[wdth,wght]", "NotoSans-Italic[wdth,wght]",
-    "NotoMusic-Regular",
+pub static FONTS: [(&str, &[u8]); 8] = noto![
+    "NotoSerif[wdth,wght].ttf", "NotoSerif-Italic[wdth,wght].ttf",
+    "NotoSans[wdth,wght].ttf", "NotoSans-Italic[wdth,wght].ttf",
+    "NotoMusic-Regular.ttf",
+    "DejaVuSansMono.ttf", "DejaVuSansMono-Bold.ttf", "NewCMMath-Book.otf",
 ];
 
 /// A bundled font file, unpacked.
