@@ -379,9 +379,8 @@ fn art_is_close(a: Articulation) -> bool {
 #[derive(Clone, Debug, Default)]
 struct Shape {
     stem: Option<Dir>,
-    /// Another voice of the staff has a note or rest while it sounds, so
-    /// it is drawn as one of several voices (stem to its voice's side).
-    /// Alone, even in a bar with other voices, it is drawn as one voice.
+    /// It is drawn as one of several voices (stem to its voice's side), and
+    /// not as the staff's only one (see [`Engraver::mark_shared`]).
     shared: bool,
     /// A rest that is not drawn: another voice's music fills its bar, or
     /// another voice's rest stands for both.
@@ -1135,10 +1134,16 @@ impl<'a> Engraver<'a> {
         }
     }
 
-    /// Mark the events that sound together with another voice's note or
-    /// rest. A voice that has stopped (or not yet started) leaves the rest
-    /// of the bar to the other as one voice: Gould (Behind Bars, "Two parts
-    /// on a stave") gives music for one part normal stem directions.
+    /// Mark the events that are drawn as one of several voices: those that
+    /// sound together with another voice's note or rest and, inside a
+    /// `#voices` block, every note of a bar in which another voice of the
+    /// staff has something. Ross (p. 204) and Dorico go back to normal stems
+    /// only after the bar with both voices; Gould (Behind Bars, p. 310)
+    /// keeps the stems of a contrapuntal phrase. The end of the block ends
+    /// its voices, also in the middle of a bar.
+    ///
+    /// A rest that nothing sounds with stays in the middle of the staff: it
+    /// stands for every voice, as a shared rest does.
     fn mark_shared(&mut self, si: usize) {
         let st = &self.s.staves[si];
         if st.voices.len() < 2 {
@@ -1167,10 +1172,46 @@ impl<'a> Engraver<'a> {
                 });
             }
         }
+        if st.voice_blocks.is_empty() {
+            return;
+        }
+        // The stretch of music an event belongs to: its bar, which a system
+        // break may divide but a repeat or double barline in it ends, and
+        // the blocks it is in.
+        let mut ended = 0;
+        let stretch: Vec<usize> = (self.s.measures.iter().enumerate())
+            .map(|(m, x)| {
+                ended += usize::from(x.split_start && m > 0 && !self.s.measures[m - 1].split_end);
+                ended
+            })
+            .collect();
+        let blocks = |t: Frac| {
+            let n = st.voice_blocks.partition_point(|b| b.0 <= t);
+            (0..n).filter(move |&b| t < st.voice_blocks[b].1)
+        };
+        // The first voice with something there, and whether others have too.
+        let mut there: HashMap<(usize, usize, usize), (usize, bool)> = HashMap::new();
+        for (vi, v) in st.voices.iter().enumerate().filter(|(_, v)| !v.cue) {
+            for (ei, e) in v.events.iter().enumerate() {
+                if e.kind != EvKind::Skip && e.dur > Frac::ZERO && !self.shapes[si][vi][ei].hidden {
+                    for b in blocks(e.time) {
+                        let x = there.entry((b, e.bar, stretch[e.measure])).or_insert((vi, false));
+                        x.1 |= x.0 != vi;
+                    }
+                }
+            }
+        }
+        for (vi, v) in st.voices.iter().enumerate().filter(|(_, v)| !v.cue) {
+            for (ei, e) in v.events.iter().enumerate() {
+                if matches!(e.kind, EvKind::Note | EvKind::Slash) && !self.shapes[si][vi][ei].shared {
+                    self.shapes[si][vi][ei].shared = blocks(e.time).any(|b| there.get(&(b, e.bar, stretch[e.measure])).is_some_and(|x| x.1));
+                }
+            }
+        }
     }
 
-    /// The stem direction that a set rule gives a note no other voice sounds
-    /// with: one in music, or the whole score's. `None`: the usual one.
+    /// The stem direction that a set rule gives a note drawn as the staff's
+    /// only voice: one in music, or the whole score's. `None`: the usual one.
     fn set_stem(&self, e: &Event) -> Option<Dir> {
         Dir::named(e.look.stem.as_deref().unwrap_or(&self.st.notes.stem))
     }
@@ -7821,6 +7862,37 @@ mod tests {
             let got = stem_dirs(src);
             assert_eq!(got.split(' ').filter(|v| v.contains(['u', 'd'])).collect::<Vec<_>>().join(" "), want, "{src}");
         }
+    }
+
+    /// Voices keep their stems to the end of a bar in which both have
+    /// something, as far as their `#voices` block goes.
+    #[test]
+    fn voices_keep_their_stems_for_the_whole_bar() {
+        for (music, want) in [
+            // The lower voice stops, pauses, starts late.
+            ("#voices[ d'4 e f g ][ g4 s2. ]", "uuuu d"),
+            ("#voices[ d'4 e f g ][ g4 s a s ]", "uuuu dd"),
+            ("#voices[ d'4 e f g ][ s2. g4 ]", "uuuu d"),
+            // The lower voice alone keeps its own.
+            ("#voices[ d'4 s2. ][ c4 d e f ]", "u dddd"),
+            // Bars with one voice have normal stems.
+            ("#voices[ d'4 e f g | d e f g ][ g4 s2. | s1 ]", "uuuudddd d"),
+            // The end of the block ends its voices, in the middle of the bar too.
+            ("d'4 #voices[ e f ][ g4 s ] d", "duud d"),
+            ("#voices[ d'4 e ][ g4 s ] #voices[ d e ][ s2 ]", "uudd d"),
+            // So does a repeat in the bar, but not a system break.
+            ("#voices[ d'4 e f :|: g ][ s2. g4 ]", "dddu d"),
+            ("#voices[ d'4 e f #break g ][ s2. g4 ]", "uuuu d"),
+            // A beam goes one way, and a rule in the voice wins.
+            ("#voices[ d'8 e f g d e f g ][ g4 s2. ]", "uuuuuuuu d"),
+            ("#voices[ d'4 e #set note(stem: down) f g ][ g4 s2. ]", "uudd d"),
+            ("#divisi(mode: voices)[ d'4 e f g ][ g4 s2. ]", "uuuu d"),
+        ] {
+            let got = stem_dirs(&format!("#part(flute)[ {music} ]"));
+            assert_eq!(got.replace('-', "").split_whitespace().collect::<Vec<_>>().join(" "), want, "{music}");
+        }
+        // A rest that nothing sounds with stands for both.
+        assert_eq!(voice_rests("#voices[ d'4 r e f ][ g4 s2. ]"), [("restQuarter", 0)]);
     }
 
     /// Every object takes the options they share, and they show.

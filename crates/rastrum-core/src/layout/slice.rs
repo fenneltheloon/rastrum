@@ -404,6 +404,8 @@ impl<'a> Engraver<'a> {
             sources: StaffSources::default(),
             divisi_src: vec![],
             ossia_src: vec![],
+            // Used up by the shapes.
+            voice_blocks: vec![],
             octave_lines,
             keys: st.keys.get(first_bar..=last_bar.min(st.keys.len().saturating_sub(1))).unwrap_or(&[]).to_vec(),
             bars,

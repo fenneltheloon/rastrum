@@ -239,6 +239,7 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
         let mut on_notes = vec![];
         let mut divisi_src: Vec<DivisiSrc> = vec![];
         let mut ossia_src: Vec<OssiaSrc> = vec![];
+        let mut voice_blocks: Vec<(Frac, Frac)> = vec![];
         while let Some((lane, items)) = queue.pop_front() {
             let items = &items;
             let mut vb = new_builder(&mut cx, &mut tl, &mut tk, reference, name.clone());
@@ -297,6 +298,11 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
             on_notes.append(&mut vb.on_notes);
             divisi_src.append(&mut vb.divisi);
             ossia_src.append(&mut vb.ossias);
+            voice_blocks.append(&mut vb.voice_blocks);
+            // A block lasts as long as its longest voice.
+            if let Lane::Voice { at, .. } = lane {
+                voice_blocks.push((at, vb.time));
+            }
             if let Lane::Ossia { id, at, .. } = lane {
                 // Its end, and its own clef changes, which the staff does not take.
                 if let Some(o) = ossia_src.get_mut(id) {
@@ -353,6 +359,8 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
         }
         voices.extend(dyn_lines);
         voices.extend(lines_on_notes(on_notes, style));
+        voice_blocks.sort_by_key(|b| (b.0, std::cmp::Reverse(b.1)));
+        voice_blocks.dedup_by_key(|b| b.0);
         staves.push(Staff {
             part: 0,
             index_in_part: si,
@@ -375,6 +383,7 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
             divisi_src,
             ossia: None,
             ossia_src,
+            voice_blocks,
             place: None,
             tweaks: staff_tweaks,
         });

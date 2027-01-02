@@ -114,12 +114,12 @@ An instrument with more than one staff, such as piano, harp or organ, has one
 <voices>
 Music without `#voices` is one voice. Two or more independent lines on one
 staff go in `#voices[ … ][ … ]`, one bracketed block per voice, the blocks
-touching as in Typst. Where both voices are active, the first takes stems up
-and the second stems down. Rests are moved out of the way, and notes that would
-collide are offset horizontally. Where only one voice is sounding, because the
-other has ended or not yet started (it has no note or rest there), its notes
-are stemmed as a single voice, up or down by their pitch, even in a bar that
-has two voices elsewhere:
+touching as in Typst. In a bar where both voices have something, the first takes
+stems up and the second stems down, for the whole bar: a voice keeps its stems
+also where the other has stopped or not yet started (a spacer, `s`). In a bar
+that one voice has to itself, its notes are stemmed as a single voice, up or
+down by their pitch. Rests are moved out of the way, and notes that would
+collide are offset horizontally:
 
 ```rastrum
 #part(piano)[
@@ -135,6 +135,19 @@ the others last as long as their blocks:
 
 ```rastrum
 #part(violin)[ c4 d e f | #voices[ e4 f g a | b1 ][ c4 d e c | d1 ] | c1 |. ]
+```
+
+The end of the block ends its voices, in the middle of a bar too: the notes
+after it have normal stems again. Here the lower voice stops after beat 3 of the
+second bar. In the first line the block goes on to the barline, and the last
+note keeps its stem up; in the second it ends with the lower voice:
+
+```rastrum
+#part(double-bass)[
+  #key(D)
+  #voices[ d4 e ~ 4 c | d8 e f4 ~ 4 d ][ g, s a s | b s f s ] | #break
+  #voices[ d4 e ~ 4 c | d8 e f4 ~ 4 ][ g, s a s | b s f ] d |.
+]
 ```
 
 Each `#voices` sets the sides afresh, so a second `#voices` later in the same
@@ -159,8 +172,8 @@ A section that splits into lines, such as violins playing #emph[div.], is writte
 with #cross-link("/guide/divisi.typ")[`#divisi`] rather than `#voices`: it chooses between chords,
 voices and separate staves, and marks the split and the return to #emph[unis.]
 
-Where only one voice has notes, for example while the other has a full-bar rest
-or spacers, its stems follow the normal rules. Force a direction with
+Where only one voice has notes in a bar, for example while the other has a
+full-bar rest or spacers all through it, its stems follow the normal rules. Force a direction with
 `#set note(stem: up)` in the voice, or `#note(stem: up)[ … ]` on some of its
 notes (see #cross-link("/guide/adjusting.typ", reference: <stem-direction>)[stem direction]).
 

@@ -168,7 +168,7 @@ style_group!(NoteStyle, "notes", "Notes", "Noteheads, stems, dots, accidentals a
     voice_offset: bool = true; "Offset noteheads of different voices horizontally when they would collide (seconds, crossing voices, unisons of different note values)."
     rest_avoidance: bool = true; "Move rests of one voice vertically out of the way of another voice's notes."
     color: String = s("auto"); "Colour of notes and rests: noteheads, stems, flags, dots and accidentals, unless `noteheads.color` or `accidentals.color` says otherwise. A Typst colour: `red`, `rgb(\"#c00\")`, `luma(40%)`; `auto` is black. Also set in music, from there on: `#set notes(color: blue)`."
-    stem: String = s("auto"); "Stem direction: `up`, `down` or `auto` (away from the middle line: down from it, up below it). Where two voices sound together, the upper one's stems go up and the lower one's down. Also set in music, from there on to the end of the block it is in: `#set note(stem: up)`; written inside a voice, it wins over the voice's own direction. Tab staves have a setting of their own, `tab.stem-direction`."
+    stem: String = s("auto"); "Stem direction: `up`, `down` or `auto` (away from the middle line: down from it, up below it). In a bar that two voices of `#voices` share, the upper one's stems go up and the lower one's down. Also set in music, from there on to the end of the block it is in: `#set note(stem: up)`; written inside a voice, it wins over the voice's own direction. Tab staves have a setting of their own, `tab.stem-direction`."
 });
 style_group!(NoteheadStyle, "noteheads", "Noteheads", "The shape and colour of noteheads, shape notes and note names in noteheads. Each setting can also be set in music, from there on to the end of the block it is in (`#set noteheads(shape: diamond)`), and `#notehead(…)` changes one note or a passage. Percussion staves keep their instruments' noteheads." {
     shape: String = s("normal"); "The shape of every notehead: `normal`, `x` (also `cross`), `circle-x`, `diamond` (also `harmonic`), `triangle`, `triangle-down`, `slash`, `square`, `plus` or `circled`. Wins over `shape-notes` and `names`."
@@ -627,7 +627,7 @@ style_group!(TabStyle, "tab", "Tablature", "Fretted instruments: which staves th
     max_span: u64 = 4; "Widest stretch, in frets, the automatic fret choice allows within one chord."
     prefer_open_strings: bool = true; "Prefer open strings to the same note stopped on another string."
     tuning_label: bool = true; "Print a non-standard tuning at the start of the piece (\"6 = D\"), and every tuning change."
-    stem_direction: String = s("up"); "Default stem direction on tab staves: `up` or `down`. Where two voices sound together, the upper one's stems go up and the lower one's down."
+    stem_direction: String = s("up"); "Default stem direction on tab staves: `up` or `down`. In a bar that two voices of `#voices` share, the upper one's stems go up and the lower one's down."
     stem_end: String = s("outside-staff"); "Where stems start: `outside-staff` (they stand clear of the staff), `outermost-note` (from the fret number nearest the stem's end) or `innermost-note` (through the chord, from the far note)."
     stem_length: f64 = 3.0; "Minimum distance between the outermost string and the outer end of a stem."
     stem_staff_gap: f64 = 0.5; "Gap between the outermost string and the inner end of a stem, for `outside-staff`."

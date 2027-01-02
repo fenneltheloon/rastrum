@@ -125,7 +125,7 @@ until the next one. At the top of a file the rule is for the whole score.
 ]
 ```
 
-Where two voices sound together, the upper voice's stems go up and the lower
+In a bar that two voices share, the upper voice's stems go up and the lower
 one's down, whatever was set before `#voices`. A rule written inside one of the
 voices, or `#note(stem: …)`, wins over that. Every note under a beam has the
 beam's direction, that of its first note with one.
