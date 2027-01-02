@@ -11,7 +11,7 @@
 //! with debug assertions, as the tests are, stops at one that is not.
 
 use super::{diagram, jamb, lines, markup_style, named_dynamics, placement_field, techniques, Engraver};
-use crate::ast::{DrawbarSpec, LineText, StopJambSpec};
+use crate::ast::{DrawbarSpec, LineText, StopJambSpec, SymbolKind};
 use crate::model::{EvKind, HarpPedals, Mark, Staff};
 use crate::render::{Canvas, SystemOut};
 use crate::style::PedalStyle;
@@ -30,18 +30,59 @@ impl Engraver<'_> {
                 None => c.texts,
             });
         }
+        for first in [true, false] {
+            self.each_name_line(first, |scope, fields, line| all.with_fields(fields, |c| c.text_in(scope, 0.0, 0.0, line, self.st.text.name_size, "start", "normal", "name")));
+        }
+        self.system_symbol_texts(&mut all);
         for (_, mark) in &self.s.marks {
             self.mark_texts(&mut all, mark);
         }
-        SystemOut { dynamics: named_dynamics(&all.texts, self.st.dynamics.scale), texts: all.texts, ..Default::default() }
+        SystemOut { dynamics: named_dynamics(&all.texts, self.st.dynamics.scale), glyphs: super::symbol_glyphs(&all.texts), texts: all.texts, ..Default::default() }
+    }
+
+    /// The system-wide chord symbols and numerals, as each staff writes them.
+    fn system_symbol_texts(&self, c: &mut Canvas) {
+        let s = self.s;
+        for (n, (t, text)) in s.chords.iter().enumerate() {
+            let scope = self.system_chord_scope(n);
+            if let Some(d) = &self.system_analysis[n] {
+                c.in_scope(scope, |c| c.chord_symbol(0.0, 0.0, "start", d, self.symbol_size(d.kind)));
+                continue;
+            }
+            // (Most staves write them alike.)
+            let mut seen = vec![];
+            for (si, st) in s.staves.iter().enumerate() {
+                let capo = s.parts[st.part].frets.as_ref().map(|f| f.capo_at(*t));
+                let way = (self.written_chord(si, text, *t), st.key_at(*t), capo);
+                if !seen.contains(&way) {
+                    seen.push(way);
+                    let (d, capo) = self.system_chord(si, n, self.system_chord_bass[n]);
+                    c.in_scope(scope, |c| std::iter::once(&d).chain(&capo).for_each(|d| c.chord_symbol(0.0, 0.0, "start", d, self.st.text.chord_size)));
+                }
+            }
+        }
     }
 
     fn staff_texts(&self, c: &mut Canvas, si: usize) {
         let st = &self.s.staves[si];
         let ts = &self.st.text;
         self.system_start_texts(c, si);
-        for v in &st.voices {
-            for e in &v.events {
+        for (vi, v) in st.voices.iter().enumerate() {
+            for (ei, e) in v.events.iter().enumerate() {
+                if let Some((d, capo)) = self.chords.get(&(si, vi, ei)) {
+                    let size = if v.symbols == SymbolKind::Chords { self.event_chord_size(e) } else { self.symbol_size(v.symbols) };
+                    c.in_scope(e.chord_scope, |c| std::iter::once(d).chain(capo).for_each(|d| c.chord_symbol(0.0, 0.0, "start", d, size)));
+                }
+                for (verse, l) in e.lyrics.iter().enumerate().filter_map(|(k, l)| Some((k, l.as_ref()?))) {
+                    c.with_fields(&super::lyric_fields(verse), |c| {
+                        for piece in l.text.split('~').filter(|t| !t.is_empty()) {
+                            c.text_in(l.scope, 0.0, 0.0, piece, ts.lyric_size * tweak::size(&l.tweak), "start", "normal", "lyric");
+                        }
+                        if let Some(label) = &l.label {
+                            c.text_in(l.scope, 0.0, 0.0, label.as_str(), ts.lyric_size, "start", "normal", "lyric");
+                        }
+                    });
+                }
                 for l in &e.labels {
                     c.text_in(e.scope, 0.0, 0.0, l.as_str(), ts.label_size, "start", "normal", "label");
                 }

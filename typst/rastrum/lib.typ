@@ -682,10 +682,27 @@
   let scope = typst-scope(req, scope: scope, evaluate: evaluate)
   let sp = req.staff_space_mm * 1mm
   let extents = (:)
+  // A plain line of text is as tall as others like it (the lyrics of a long
+  // score): only its width is its own.
+  let heights = (:)
+  // (Typst hashes what a function captures at each call: not all of `req`.)
+  let (style, dynamics, glyphs) = req
+  let rule-fns = (:)
   for t in req.texts {
     let rules = req.scopes.at(t.scope, default: ())
-    let typeset(edge) = _text-body(t, sp, styles, font, req.style, role => _rule-fn(rules, role, scope: scope), dynamics: req.dynamics, scope: scope, bottom-edge: edge)
+    let under = str(t.scope) + t.role
+    if under not in rule-fns { rule-fns.insert(under, _rule-fn(rules, t.role, scope: scope)) }
+    let rule-fn = rule-fns.at(under)
+    let alike = if not t.markup and t.args == "" and t.text.match(regex("^[ -~]+$")) != none and rules.all(r => r.kind == "set") {
+      repr((t.role, t.style, t.scope, t.size, t.at("framed", default: false)))
+    }
+    let typeset(edge) = _text-body(t, sp, styles, font, style, _ => rule-fn, dynamics: dynamics, glyphs: glyphs, scope: scope, bottom-edge: edge)
     let body = typeset("baseline")
+    let width = measure(body).width / sp
+    if alike != none and alike in heights {
+      extents.insert(t.key, (width, ..heights.at(alike)))
+      continue
+    }
     // The engraver counts 0.75 em above the baseline and 0.25 em below it for
     // a line of text, a little more than Noto Serif's capitals (0.714 em) and
     // less than its descenders (0.293 em).
@@ -697,7 +714,8 @@
     // Descenders fit in a frame's inset, but hang below a last line. (In an
     // enclosure of the engraver's they are inside it.)
     let below = if low > t.size or t.at("framed", default: false) { low + 0.25 * t.size } else { calc.max(low, descent) }
-    extents.insert(t.key, (measure(body).width / sp, above, below))
+    extents.insert(t.key, (width, above, below))
+    if alike != none { heights.insert(alike, (above, below)) }
   }
   extents
 }
