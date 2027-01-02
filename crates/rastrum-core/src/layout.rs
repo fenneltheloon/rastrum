@@ -6104,7 +6104,14 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let style = markup_style(m);
-                let (x, anchor) = self.text_x(plan, m, e.time, x0, x);
+                let goes_below = match m.placement {
+                    Placement::Above => false,
+                    Placement::Below => true,
+                    Placement::Auto => lower_voice,
+                };
+                // Whether barlines go on from the staff on the text's side.
+                let through = m.bar.is_some() && self.barline_spans(&plan.around.vis).iter().any(|&(a, b)| if goes_below { a <= si && si < b } else { a < si && si <= b });
+                let (x, anchor) = self.text_x(plan, m, e.time, x0, x, through);
                 // A note in a circle (`#extension`), and the circle's reach
                 // round it.
                 let circle = m.enclosure.as_deref().filter(|_| m.role == crate::extension::ROLE);
@@ -6117,11 +6124,6 @@ impl<'a> Engraver<'a> {
                     (x0, x1) = (x0 - e.pad[0], x1 + e.pad[2]);
                     t = Extent { width: x1 - x0, above: up, below: down };
                 }
-                let goes_below = match m.placement {
-                    Placement::Above => false,
-                    Placement::Below => true,
-                    Placement::Auto => lower_voice,
-                };
                 let y = if st.voices[vi].cue {
                     clear(x0, x1, t, cue_at(c, x0, x1, t, goes_below), !goes_below)
                 } else if goes_below { clear(x0, x1, t, below_at(c, x0, x1, t.above), false) } else { clear(x0, x1, t, above_at(c, x0, x1, t.lower(size)), true) };
@@ -6520,7 +6522,7 @@ impl<'a> Engraver<'a> {
             let x = if t == s.measures[mi].start && mi == m_first { x0 } else { self.x_of(plan, t, mi) };
             let size = self.markup_size(m, ts.tempo_size);
             let style = markup_style(m);
-            let (x, anchor) = self.text_x(plan, m, t, x0, x);
+            let (x, anchor) = self.text_x(plan, m, t, x0, x, false);
             let e = system_text(m, size).extent();
             let (xa, xb) = span_of(x, e.width, anchor);
             let y = rows.place(xa, xb, size, e);
@@ -6747,7 +6749,7 @@ impl<'a> Engraver<'a> {
                 Mark::Text(m) => {
                     let size = self.markup_size(m, ts.tempo_size);
                     let style = markup_style(m);
-                    let (x, anchor) = self.text_x(plan, m, *t, x0, x);
+                    let (x, anchor) = self.text_x(plan, m, *t, x0, x, false);
                     let (xa, xb) = span_of(x, width, anchor);
                     let y = baseline(c, xa, xb, system_text(m, size).extent().below);
                     at = (x, y);
@@ -6873,8 +6875,9 @@ impl<'a> Engraver<'a> {
     /// Where a staff or system text goes and how it is anchored there: `x`,
     /// at its note, or at its barline, held by an event (or mark) at `t`. A
     /// text at a barline ends at it, as *Fine* and *D.C.* do (Gould,
-    /// p. 238), and at a start repeat starts there. `x0`: where the system starts.
-    fn text_x(&self, plan: &SystemPlan, m: &Markup, t: Frac, x0: f64, x: f64) -> (f64, &'static str) {
+    /// p. 238), and at a start repeat starts there. `x0`: where the system starts;
+    /// `through`: the barline is beside the text, which keeps clear of it.
+    fn text_x(&self, plan: &SystemPlan, m: &Markup, t: Frac, x0: f64, x: f64, through: bool) -> (f64, &'static str) {
         let or = |default| if m.anchor.is_empty() { default } else { m.anchor };
         let Some(bar) = m.bar else { return (x, or("start")) };
         let s = self.s;
@@ -6900,7 +6903,14 @@ impl<'a> Engraver<'a> {
             (repeat.map_or([x0; 3], |rx| self.barline_edges(x0 + rx, BarType::RepeatStart)), "start")
         };
         let anchor = or(default);
-        (edges[match anchor { "middle" => 1, "end" => 2, _ => 0 }], anchor)
+        let x = match (anchor, through) {
+            ("middle", _) => edges[1],
+            ("end", false) => edges[2],
+            ("end", true) => edges[0] - 0.4,
+            (_, false) => edges[0],
+            (_, true) => edges[2] + 0.4,
+        };
+        (x, anchor)
     }
 
     /// How far a tempo mark's texts reach below their baseline.
@@ -8768,6 +8778,12 @@ mod tests {
         // With another alignment, at that side of the barline.
         let t = at_ends("#part(violin)[ c'4 d e f |.#markup(align: start)[Fine] ]");
         assert!(t[0][0].1 == "start" && t[0][0].2 > 0.3, "{t:?}");
+    }
+
+    #[test]
+    fn a_text_between_joined_staves_is_clear_of_the_barline() {
+        let x = |m: &str| at_ends(&format!("#part(piano)[ #staff[ c'1 |.{m} ] #staff[ c,1 ] ]"))[0][0].2;
+        assert!(x("^\"a\"") < 0.6 && x("_\"a\"") > 1.0);
     }
 
     #[test]

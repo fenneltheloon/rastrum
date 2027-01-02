@@ -97,7 +97,8 @@ The text can follow any barline: `|`, `||`, `|.`, `|!`, `|:`, `:|`, `:|:` or
 `#barline(double)`.
 
 The text ends at the barline, as Gould shows it (#emph[Behind Bars], p. 238), and
-its lines are flush right. At a start repeat (`|:`) it starts at the barline.
+its lines are flush right. Between staves that the barline joins, it stops just
+before the line. At a start repeat (`|:`) it starts at the barline.
 `align` chooses another side: with `#markup(align: center)[…]` the text is
 centred on the barline, and with `align: start` it starts there. Where a system
 ends at the barline, the text stays at the end of that system, and text at a
@@ -109,7 +110,7 @@ printed once and in every part:
 ```rastrum
 #global[ *2 ||^#markup[_Fine_] *2 |.^#markup[_D.C. al Fine_] ]
 #part(violin)[ c4 d e f | g1 || e4 d c b | c1 |. ]
-#part(cello)[ c,1 | g1 || c2 g | c1 |. ]
+#part(cello)[ c,1 | g'1 || c,2 g' | c,1 |. ]
 ```
 
 A cue leaves out the text at the barlines of the part it is taken from.
