@@ -28,7 +28,9 @@ mod diagram;
 mod fingering;
 mod jamb;
 mod lines;
+mod object_texts;
 pub(crate) use lines::spread_words;
+pub(crate) use object_texts::pedal_end;
 mod slice;
 mod tab;
 mod texts;
@@ -407,6 +409,8 @@ struct Shape {
     /// edge of the column right of it (relative to the note origin).
     finger_left: f64,
     finger_right: f64,
+    /// How far what a vertical line goes left of reaches, left of the origin.
+    vline_left: f64,
     /// Left edge of the brackets of `rh` and `lh`, where there are any.
     hands: Option<f64>,
     /// Left edge of the brackets round the sounding pitches of harmonics.
@@ -464,6 +468,12 @@ struct Side {
 /// How the beam over `events` is adjusted: `#beam(…)` at any of them.
 fn beam_tweak<'v>(v: &'v crate::model::Voice, events: &[usize]) -> Option<&'v Tweak> {
     events.iter().find_map(|&i| v.events[i].tweak(Obj::Beam))
+}
+
+/// The adjustment of an object that what stands beside it follows: where it is,
+/// its colour and whether it is seen, not its shape.
+fn texts_follow(t: Option<&Tweak>) -> Option<Tweak> {
+    t.map(|t| Tweak { dx: t.dx, dy: t.dy, color: t.color.clone(), opacity: t.opacity, hide: t.hide, ..Tweak::default() })
 }
 
 /// Draw a tie or slur from (`x1`, `y1`) to (`x2`, `y2`), arched by `h`, as `t`
@@ -1425,6 +1435,9 @@ impl<'a> Engraver<'a> {
         }
         // A line before a fingering over or under the note.
         left = left.max(self.shift_room(e) - w / 2.0);
+        // Vertical lines beside the chord, with the texts along them.
+        sh.vline_left = left;
+        left += self.vline_room(&st.voices[vi], e, false);
         // Grace notes sit to the left.
         if !e.graces.is_empty() {
             left += self.grace_layout(e).width;
@@ -1452,7 +1465,7 @@ impl<'a> Engraver<'a> {
         }
         let (tl, tr) = self.technique_room(e);
         sh.left += tl;
-        sh.right += tr;
+        sh.right += tr + self.vline_room(&st.voices[vi], e, true);
     }
 
     /// The diamonds of the lever change at an event, if it has any: one for
@@ -1926,9 +1939,10 @@ impl<'a> Engraver<'a> {
             for (vi, v) in st.voices.iter().enumerate() {
                 for ei in events_in(v, u.first) {
                     let e = &v.events[ei];
-                    if let Some((row, mut d)) = self.dynamic_place(si, vi, ei) {
+                    for place in [Self::dynamic_place, Self::pedal_place] {
+                        let Some((row, mut d)) = place(self, si, vi, ei) else { continue };
                         // One at the start of the next bar is on the same line.
-                        if let Some((r, n)) = v.events.get(ei + 1).filter(|n| n.measure == u.last + 1).and_then(|_| self.dynamic_place(si, vi, ei + 1)) {
+                        if let Some((r, n)) = v.events.get(ei + 1).filter(|n| n.measure == u.last + 1).and_then(|_| place(self, si, vi, ei + 1)) {
                             d.next_bar = (r == row && (d.texts || n.texts)).then_some(n.left);
                         }
                         dynamics.entry(row).or_default().push(d);
@@ -2122,6 +2136,14 @@ impl<'a> Engraver<'a> {
                 if let Some(i) = col_of(t) {
                     mins.push((i, n, ly + LYRIC_GAP));
                 }
+            }
+        }
+        // An ending of one bar holds its texts.
+        let closes = !matches!(m.bar_end, BarType::Single) || s.measures.get(u.last + 1).is_none_or(|m| m.volta.is_some());
+        if closes {
+            let room = self.volta_room(u.first);
+            if room > 0.0 {
+                mins.push((0, n, room));
             }
         }
         // Consecutive dynamics, where a text beside one needs room: else the
@@ -4150,10 +4172,17 @@ impl<'a> Engraver<'a> {
                 let every = bc.every.unwrap_or(cs.every).max(1);
                 let parens = bc.parens.unwrap_or(cs.parentheses);
                 let bars = st.bars.iter().filter(|b| b.start >= bc.start && b.start < bc.end);
+                // The numbers here, and the first and last of them all.
+                let mut numbers = vec![];
+                let mut ends = (None, None);
                 for (k, b) in bars.enumerate() {
                     let n = bc.from + k as u32;
                     let mi = self.s.measure_at(b.start);
-                    if n % every != 0 || mi < m_first || mi > m_last {
+                    if n % every != 0 {
+                        continue;
+                    }
+                    ends = (ends.0.or(Some(mi)), Some(mi));
+                    if mi < m_first || mi > m_last {
                         continue;
                     }
                     let (start, end) = self.bar_extent(plan, b, mi);
@@ -4161,12 +4190,17 @@ impl<'a> Engraver<'a> {
                     let w = text_width(&label, cs.size, false);
                     let mid = (start + end) / 2.0;
                     let under = c.top_over(mid - w / 2.0, mid + w / 2.0).min(top);
+                    numbers.push((mid - w / 2.0, mid + w / 2.0, under - cs.gap));
                     c.linked((si, vi, 0), Drawn::Count(ci), |c| {
                         c.with_fields(&[("number", FieldValue::Int(n as i64))], |c| {
                             c.tweaked(bc.tweak.as_deref(), Some((mid, under - cs.gap)), |c| c.text_in(bc.scope, mid, under - cs.gap, label, cs.size, "middle", "normal", "count"))
                         })
                     });
                 }
+                let here = |m: Option<usize>| m.is_some_and(|m| m >= m_first && m <= m_last);
+                c.linked((si, vi, 0), Drawn::Count(ci), |c| {
+                    c.tweaked(bc.tweak.as_deref(), None, |c| self.draw_count_texts(c, plan, si, bc, &numbers, (here(ends.0), here(ends.1)), (m_first, m_last), top))
+                });
             }
         }
     }
@@ -5241,7 +5275,11 @@ impl<'a> Engraver<'a> {
             y1 += sign * lift;
             y2 += sign * lift;
             h = (h + depth * 0.5).min(6.0);
-            c.linked((si, vi, 0), Drawn::Slur(n), |c| draw_curve(c, own, x1, y1, x2, y2, sign * h, ss.midpoint_thickness, ss.endpoint_thickness));
+            c.linked((si, vi, 0), Drawn::Slur(n), |c| {
+                let x = techniques::Extent { m_first, m_last, x0: 0.0, x_end };
+                c.tweaked(texts_follow(own).as_ref(), None, |c| self.draw_slur_texts(c, plan, (si, vi), (a, b), own, object_texts::Curve { a: (x1, y1), b: (x2, y2), h: sign * h }, x));
+                draw_curve(c, own, x1, y1, x2, y2, sign * h, ss.midpoint_thickness, ss.endpoint_thickness)
+            });
         }
     }
 
@@ -6076,14 +6114,10 @@ impl<'a> Engraver<'a> {
         let under_texts = dyn_reach + 0.3 + glyph("keyboardPedalPed").bbox[3];
         let ped_y = if has_dyn_below { below_y + 2.6 } else { (half + 3.0).max(note_bot + 2.0) }.max(under_texts);
         for (vi, v) in st.voices.iter().enumerate() {
-            for (ei, e) in v.events.iter().enumerate() {
-                if !in_sys(e.measure) {
-                    continue;
-                }
+            let held = Self::pedals_held(v, m_first);
+            for (ei, e) in v.events.iter().enumerate().filter(|(ei, e)| in_sys(e.measure) || Some(*ei) == held) {
                 if let Some(down) = e.pedal {
-                    let x = self.ex(plan, si, vi, ei);
-                    let (g, x) = if down { ("keyboardPedalPed", x - 0.3) } else { ("keyboardPedalUp", x) };
-                    c.linked((si, vi, ei), Drawn::Pedal, |c| c.tweaked(e.tweak(Obj::Pedal), Some((x, ped_y)), |c| c.glyph(g, x, ped_y)));
+                    c.linked((si, vi, ei), Drawn::Pedal, |c| self.draw_pedal_sign(c, plan, (si, vi, ei), down, ped_y, extent));
                 }
             }
         }
@@ -6860,7 +6894,7 @@ impl<'a> Engraver<'a> {
         let mut mi = m_first;
         while mi <= m_last {
             let m = &s.measures[mi];
-            if let Some(label) = &m.volta {
+            if m.volta.is_some() {
                 let mut end = mi;
                 while end < m_last && !matches!(s.measures[end].bar_end, BarType::RepeatEnd | BarType::Final | BarType::Double) && s.measures[end + 1].volta.is_none() {
                     end += 1;
@@ -6876,7 +6910,7 @@ impl<'a> Engraver<'a> {
                 if matches!(s.measures[end].bar_end, BarType::RepeatEnd) {
                     c.line(xb, y, xb, y + 2.0, t);
                 }
-                c.text_in(m.volta_scope, xa + 0.5, y + 1.6, label.clone(), ts.volta_size, "start", "bold", "volta");
+                self.draw_volta_texts(c, mi, (xa, xb, y + 1.6));
                 c.adjust(&mark, tweak::at(&s.tweaks, m.start, Obj::Volta), None);
                 c.link_to(from, (0, 0, 0), Drawn::Volta(mi));
                 mi = end + 1;

@@ -942,12 +942,19 @@ impl Engraver<'_> {
                     let head_right = sh.head_dx.iter().cloned().fold(0.0, f64::max) + sh.head_w;
                     (x + head_right + gap, (-1.0, 0.0))
                 } else {
-                    (x + sh.left.min(sh.head_dx.iter().cloned().fold(0.0, f64::min)) - gap, (1.0, 0.0))
+                    (x - sh.vline_left - gap, (1.0, 0.0))
                 };
                 let reach = 0.55 * k;
                 let (top, bot) = (head_y(e, true) - reach, head_y(e, false) + reach);
                 let look = Look::of_vertical(&vl.spec, ls);
-                c.linked((si, vi, 0), Drawn::VLine(n), |c| c.tweaked(vl.tweak.as_deref(), None, |c| look.draw(c, (lx, top), (lx, bot), true, true, toward)));
+                c.linked((si, vi, 0), Drawn::VLine(n), |c| {
+                    c.tweaked(vl.tweak.as_deref(), None, |c| {
+                        look.draw(c, (lx, top), (lx, bot), true, true, toward);
+                        if let Some(t) = tweak::texts(vl.tweak.as_deref()) {
+                            self.draw_vline_texts(c, t, e.scope, (lx, top, bot), vl.spec.right == Some(true));
+                        }
+                    })
+                });
             }
         }
     }

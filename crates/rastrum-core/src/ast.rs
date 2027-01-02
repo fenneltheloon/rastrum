@@ -507,6 +507,13 @@ impl Technique {
     pub fn to_next(&self) -> bool {
         matches!(self, Technique::Slide { .. } | Technique::Bend { .. })
     }
+    /// The rules in music it is under (see [`ScopeNode`]).
+    pub fn scope(&self) -> u32 {
+        match self {
+            Technique::Slide { scope, .. } | Technique::SlideIn { scope, .. } | Technique::SlideOut { scope, .. } | Technique::Bend { scope } | Technique::BendBy { scope, .. } | Technique::PreBend { scope, .. } => *scope,
+            Technique::Harmonic(_) | Technique::LetRing => 0,
+        }
+    }
     /// It belongs to the end of the note, so to the last of the tied notes a
     /// long note is written as (else to the first).
     pub fn at_end(&self) -> bool {

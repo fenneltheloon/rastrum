@@ -308,6 +308,16 @@ const CURVE: &[Param] = &[
     own("thickness", "number", "Its thickness in the middle, in staff spaces."),
 ];
 
+const SLUR: &[Param] = &[
+    CURVE[0],
+    CURVE[1],
+    CURVE[2],
+    CURVE[3],
+    own("before", TEXT_VALUES, "Text just outside the curve where it starts."),
+    own("after", TEXT_VALUES, "Text just outside the curve where it ends."),
+    own("along", ALONG_VALUES, "Texts just outside the curve, each after its place in percent of its length: `along: (50%: \"sul tasto\")`. A text alone goes in the middle."),
+];
+
 const HAIRPIN_PARAMS: &[Param] = &[
     opt("style", "solid | dashed | dotted", "The hairpin's lines. Default solid."),
     named("parentheses", "bool", "Draw the hairpin in parentheses."),
@@ -404,8 +414,11 @@ pub const COMMANDS: &[CommandDoc] = &[
         .params(&[
             opt("style", "straight | wavy", "The line. Default `techniques.slide-style`."),
             named("text", "string", "Text over the line, `\"gliss.\"`. Default `techniques.slide-text`."),
-            named("in", "below | above", "Slide into the note from below or above."),
-            named("out", "up | down", "Slide away from the note, up or down."),
+            named("in", "below | above", "Slide into the note from below or above. Of the texts it takes `before:`."),
+            named("out", "up | down", "Slide away from the note, up or down. Of the texts it takes `after:`."),
+            BEFORE,
+            AFTER,
+            ALONG,
         ]).object(),
     C::new(&["bend"], "Techniques", Note,
         "A string bend. Without an amount it bends the string to the next note, or lets it back down to it: notation joins the two noteheads with an angled line; tab draws an arrow with the amount bent (½, full) and keeps the fret. With an amount, `#bend(1/2)`, the note itself is bent, with no note written for where it goes.",
@@ -459,8 +472,9 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("number-type", "lining | old-style", "Typst number style."),
         ])
         .text("markup").object(),
-    C::new(&["ped", "pedal", "sustainOn"], "Text", Note, "Sustain pedal down at the preceding note.", "c2 #ped d #pedup").object(),
-    C::new(&["pedup", "unped", "sustainOff"], "Text", Note, "Sustain pedal up.", "c2 #ped d #pedup").object(),
+    C::new(&["ped", "pedal", "sustainOn"], "Text", Note, "Sustain pedal down at the preceding note.", "c2 #ped d #pedup")
+        .params(&[BEFORE, AFTER, own("along", ALONG_VALUES, "Texts between the sign and where the pedal comes up, each after its place in percent of the way: `along: (50%: \"half\")`. A text alone goes in the middle.")]).object(),
+    C::new(&["pedup", "unped", "sustainOff"], "Text", Note, "Sustain pedal up.", "c2 #ped d #pedup").params(&[BEFORE, AFTER]).object(),
     // ── Lines ──
     C::new(&["line"], "Lines", Note,
         "A line over a stretch of music. With music in brackets it runs from the first note to the last: `#line(dashed)[ c4 d e f ]`. Without, it starts at the note before it and runs to `#endline` (or to where the next line of the same name starts), like a hairpin: `c4 #line(wavy) d e f #endline`. A name, `#line@a` and `#endline@a`, lets lines overlap; overlapping lines are stacked away from the staff. Its look comes from the `lines` style group unless an argument says otherwise; its text is the `line` element. Text values are plain text in quotes (`\"rit.\"`) or Typst markup in brackets (`[_poco a poco_]`).",
@@ -507,6 +521,9 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("dot-gap", "number", "Distance between dots. Default `lines.dot-gap`."),
             named("glyph", "string", "A glyph of the music font repeated as the body, by its SMuFL name: `glyph: \"wiggleSawtooth\"`."),
             named("color", "color", "A Typst colour. Default `lines.color`."),
+            own("before", TEXT_VALUES, "Text above its top."),
+            own("after", TEXT_VALUES, "Text below its bottom."),
+            own("along", ALONG_VALUES, "Texts beside it, away from the chord, each after its place in percent of its height from the top: `along: (50%: \"m.g.\")`. A text alone goes in the middle."),
         ]).object(),
     // ── Structure ──
     C::new(&["key"], "Structure", Anywhere,
@@ -564,7 +581,11 @@ pub const COMMANDS: &[CommandDoc] = &[
     C::new(&["segno"], "Structure", Here, "Segno sign.", "#segno c1").object(),
     C::new(&["coda"], "Structure", Here, "Coda sign.", "#coda c1").object(),
     C::new(&["volta", "ending"], "Structure", Here, "Volta bracket (first/second ending) starting at this bar.", "|: c1 | #volta(1) d1 :| #volta(2) e1 |.")
-        .params(&[opt("number", "number", "The ending number: `1` prints \"1.\". Give any other label as content: `#volta[1.–3.]`.")])
+        .params(&[opt("number", "number", "The ending number: `1` prints \"1.\". Give any other label as content: `#volta[1.–3.]`."),
+            own("before", TEXT_VALUES, "Text in front of the label, inside the bracket."),
+            own("after", TEXT_VALUES, "Text at the end of the bracket: `after: \"first time only\"`."),
+            own("along", ALONG_VALUES, "Texts inside the bracket, each after its place in percent of its length. A text alone goes in the middle."),
+        ])
         .text("label").object(),
     C::new(&["bar-repeat", "repeat-bars", "percent"], "Structure", Here,
         "A bar repeat: play the last `bars` bars again. It takes as many bars as it repeats (times `times:`), starting at a barline, and draws a repeat sign instead of the music: one slash between two dots, with one slash for each bar it repeats, in the bar for one bar, and for more bars on the middle barline (or in the middle bar) with the number of bars above it. Any number of bars works, not only 1, 2 and 4, and a system never breaks inside its bars. Written bare, `bar-repeat`, it repeats the last bar once.",
@@ -580,6 +601,9 @@ pub const COMMANDS: &[CommandDoc] = &[
             opt("every", "number", "Print every `every`th number. Default `count.every` (4); `1` numbers every bar."),
             named("from", "number", "The number of the first bar. Default 1."),
             named("parentheses", "bool", "Overrides `count.parentheses`."),
+            own("before", TEXT_VALUES, "Text in front of the first number printed."),
+            own("after", TEXT_VALUES, "Text behind the last number printed: `after: \"times\"`."),
+            own("along", ALONG_VALUES, "Texts over the counted bars, each after its place in percent of them. A text alone goes in the middle."),
         ])
         .music("music").object(),
     C::new(&["slashes"], "Structure", Here,
@@ -632,7 +656,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         "c2 #tie(dashed) c <c e #tie(dashed) g>2 <d e>").params(CURVE).object(),
     C::new(&["slur"], "Notes", Here,
         "A slur with options over the music in brackets. Without brackets it starts at the note before it and ends at `)`, as `(` does; `#slur(dashed)@a` ends at `)@a`.",
-        "#slur(dashed)[ c4 d e f ] | #slur(placement: below, height: 2)[ g a ] b2").params(CURVE).music("notes").object(),
+        "#slur(dashed)[ c4 d e f ] | #slur(placement: below, height: 2)[ g a ] b2").params(SLUR).music("notes").object(),
     C::new(&["beam"], "Voices and beams", Here,
         "A beam with options over the music in the brackets: `#beam(color: red)[ c8 d ]`. Without options it is the beam that `[c8 d]` is.",
         "#beam(direction: down)[ c8 d e f ] #beam(thickness: 0.4)[ g8 a b c ]")

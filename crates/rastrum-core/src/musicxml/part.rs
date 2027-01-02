@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 use super::analysis::Column;
+use super::directions::text_of;
 use super::note::Follow;
 use super::sounds::{self, Sound};
 use super::spans::Spans;
@@ -751,10 +752,10 @@ impl<'a> PartWriter<'a> {
         x.open("measure", &attrs);
         self.print(x, mi);
         let before = mi.checked_sub(1).map(|i| &self.score.measures[i]);
-        let volta = m.volta.as_deref().filter(|_| !tweak::at(&self.score.tweaks, m.start, Obj::Volta).is_some_and(|t| t.hide));
+        let volta = self.volta_label(mi);
         let repeat = m.repeat_start || before.is_some_and(|b| b.bar_end == BarType::RepeatStart);
         if repeat || volta.is_some() {
-            barline(x, "left", repeat.then_some("heavy-light"), volta.map(|v| (v, "start")), repeat.then_some("forward"));
+            barline(x, "left", repeat.then_some("heavy-light"), volta.as_deref().map(|v| (v, "start")), repeat.then_some("forward"));
         }
 
         let mut out = Emitter { x, at: self.warp.at(m.start), from: self.warp.at(m.start) };
@@ -872,20 +873,28 @@ impl<'a> PartWriter<'a> {
         }
     }
 
+    /// What the ending that starts at a measure says: its label, and its texts.
+    fn volta_label(&self, mi: usize) -> Option<String> {
+        let m = &self.score.measures[mi];
+        let own = tweak::at(&self.score.tweaks, m.start, Obj::Volta);
+        let label = m.volta.clone().filter(|_| !own.is_some_and(|t| t.hide))?;
+        let Some(t) = tweak::texts(own) else { return Some(label) };
+        let inner = t.before.iter().map(text_of).chain([label]).chain(t.along.iter().map(|a| &a.1).chain(&t.after).map(text_of));
+        Some(inner.filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" "))
+    }
+
     /// The ending that stops after a measure: its label, and whether its
     /// bracket is closed.
     fn ending_after(&self, mi: usize) -> Option<(String, &'static str)> {
         let ms: &[Measure] = &self.score.measures;
         let start = (0..=mi).rev().find(|&i| ms[i].volta.is_some())?;
-        if tweak::at(&self.score.tweaks, ms[start].start, Obj::Volta).is_some_and(|t| t.hide) {
-            return None;
-        }
+        let label = self.volta_label(start)?;
         let stops = |i: usize| matches!(ms[i].bar_end, BarType::RepeatEnd | BarType::RepeatBoth | BarType::Final | BarType::Double) || i + 1 == ms.len() || ms[i + 1].volta.is_some();
         if (start..mi).any(stops) || !stops(mi) {
             return None;
         }
         let closed = matches!(ms[mi].bar_end, BarType::RepeatEnd | BarType::RepeatBoth);
-        Some((ms[start].volta.clone()?, if closed { "stop" } else { "discontinue" }))
+        Some((label, if closed { "stop" } else { "discontinue" }))
     }
 
     /// Whether the dynamics of a staff go above it.

@@ -34,6 +34,7 @@ impl Engraver<'_> {
             self.each_name_line(first, |scope, fields, line| all.with_fields(fields, |c| c.text_in(scope, 0.0, 0.0, line, self.st.text.name_size, "start", "normal", "name")));
         }
         self.system_symbol_texts(&mut all);
+        self.measured_volta_texts(&mut all);
         for (_, mark) in &self.s.marks {
             self.mark_texts(&mut all, mark);
         }
@@ -151,6 +152,7 @@ impl Engraver<'_> {
                 let (role, scope) = self.hairpin_role((si, vi), h);
                 lines::HairpinTexts::of(h, &self.st.cresc).all().for_each(|t| line(c, scope, role, t));
             }
+            self.measured_object_texts(c, v);
             for l in v.text_lines.iter().filter(|l| self.text_line_shown(si, l)) {
                 let label = self.text_line_label(l);
                 let size = self.text_line_size(l);

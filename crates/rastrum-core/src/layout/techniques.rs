@@ -8,6 +8,7 @@
 //! staff to the amount bent or back down to the fret the string returns to.
 
 use super::lines::{line_parts, settle, Look, Stretch};
+use super::object_texts::{Curve, SlideSpan};
 use super::{art_far_rank, art_glyph, break_glyph, draw_curve, digits_width_tuplet, draw_tuplet_digits, staff_half_height, ypos, Engraver, SystemPlan};
 use crate::ast::{Articulation, LineText, Technique};
 use crate::glyphs::glyph;
@@ -38,14 +39,6 @@ impl Extent {
     pub(super) fn has(&self, m: usize) -> bool {
         m >= self.m_first && m <= self.m_last
     }
-}
-
-/// The middle of a slide's line, and how steep it is.
-#[derive(Clone, Copy)]
-struct SlideMid {
-    x: f64,
-    y: f64,
-    slope: f64,
 }
 
 /// A bend's amount, in quarter tones, as printed: ¼, ½, full, 1½, 2.
@@ -92,13 +85,15 @@ impl Engraver<'_> {
         let k = Self::k(e);
         let len = self.st.techniques.slide_length;
         let (mut left, mut right) = (0.0f64, 0.0f64);
-        for (t, _) in &e.techniques {
+        for (n, (t, _)) in e.techniques.iter().enumerate() {
+            let texts = self.slide_room(e, n);
+            right = right.max(texts.1);
             match t {
-                Technique::SlideIn { .. } => left = left.max(len + 0.3),
-                Technique::SlideOut { .. } => right = right.max(len + 0.3),
+                Technique::SlideIn { .. } => left = left.max(len + 0.3 + texts.0 / k),
+                Technique::SlideOut { .. } => right = right.max(len + 0.3 + texts.1 / k),
                 Technique::Slide { text, .. } => {
                     let text = text.as_ref().unwrap_or(&self.st.techniques.slide_text);
-                    right = right.max(1.6).max(text_width(text, self.st.techniques.size, false) + 0.8);
+                    right = right.max(1.6).max(text_width(text, self.st.techniques.size, false) + 0.8 + texts.1);
                 }
                 Technique::Bend { .. } => right = right.max(1.2),
                 Technique::BendBy { release, .. } => right = right.max(if *release { 3.4 } else { 2.0 }),
@@ -118,7 +113,7 @@ impl Engraver<'_> {
     /// A slide from `a` to `b`, whose ends may be in other systems: the part
     /// in this one keeps the slope of the whole (Gould, "Over a system break").
     #[allow(clippy::too_many_arguments)]
-    fn slide_line(&self, c: &mut Canvas, plan: &SystemPlan, x: Extent, a: Option<(f64, f64)>, b: Option<(f64, f64)>, ends: (f64, f64), wavy: Option<bool>) -> Option<SlideMid> {
+    fn slide_line(&self, c: &mut Canvas, plan: &SystemPlan, x: Extent, a: Option<(f64, f64)>, b: Option<(f64, f64)>, ends: (f64, f64), wavy: Option<bool>) -> Option<SlideSpan> {
         let mid = (ends.0 + ends.1) / 2.0;
         let a = a.unwrap_or((x.x0 + plan.prefix - 0.6, mid));
         let b = b.unwrap_or((x.x_end - 0.4, mid));
@@ -126,18 +121,16 @@ impl Engraver<'_> {
             return None;
         }
         self.slide_look(wavy).draw(c, a, b, false, false, (0.0, 1.0));
-        Some(SlideMid { x: (a.0 + b.0) / 2.0, y: (a.1 + b.1) / 2.0, slope: ((b.1 - a.1) / (b.0 - a.0)).abs() })
+        Some(SlideSpan { a, b })
     }
 
-    /// The text of a slide to the next note, over the middle of its line.
-    fn slide_text(&self, c: &mut Canvas, at: Option<SlideMid>, text: &Option<String>, wavy: Option<bool>, scope: u32) {
+    /// The texts of the `n`th technique of `e`, a slide to the next note, over
+    /// its line.
+    fn slide_text(&self, c: &mut Canvas, at: Option<SlideSpan>, (e, n): (&Event, usize), ends: (bool, bool), limit: f64) {
+        let Technique::Slide { wavy, text, scope } = &e.techniques[n].0 else { return };
         let text = text.as_ref().unwrap_or(&self.st.techniques.slide_text);
         let wavy = wavy.unwrap_or(self.st.techniques.slide_style == "wavy");
-        if let (Some(m), false) = (at, text.is_empty()) {
-            // The higher the steeper the line, whose upper half is under it.
-            let rise = m.slope * text_width(text, self.st.techniques.size, false) / 2.0;
-            c.text_in(scope, m.x, m.y - rise - if wavy { 0.95 } else { 0.6 }, text.clone(), self.st.techniques.size, "middle", "normal", "slide");
-        }
+        self.draw_slide_texts(c, at, e.tweak(Obj::Technique(n)), text, *scope, wavy, ends, limit);
     }
 
     /// The slides, bends and open ties of a notation staff.
@@ -162,12 +155,12 @@ impl Engraver<'_> {
                 let from = c.boxes.len();
                 let mark = c.mark();
                 match t {
-                    Technique::Slide { wavy, text, scope } => {
+                    Technique::Slide { wavy, .. } => {
                         let Some(nx) = next else { continue };
                         let nsh = &self.shapes[si][vi][ei + 1];
                         let there = x.has(nx.measure);
                         let grace = nx.graces.first().filter(|g| !g.prebend);
-                        let mut top: Option<SlideMid> = None;
+                        let mut top: Option<SlideSpan> = None;
                         let to = grace.map_or(&nx.heads, |g| &g.heads);
                         for (hi, (a, b)) in e.heads.iter().zip(to).enumerate() {
                             let (mut ya, mut yb) = (ypos(a.pos), ypos(b.pos));
@@ -178,16 +171,17 @@ impl Engraver<'_> {
                             }
                             let xb = if there { self.ex(plan, si, vi, ei + 1) - nsh.left - 0.4 } else { 0.0 };
                             let m = self.slide_line(c, plan, x, here.then(|| (right(hi), ya)), there.then_some((xb, yb)), (ya, yb), *wavy);
-                            if let Some(m) = m.filter(|m| top.is_none_or(|t| m.y < t.y)) {
+                            if let Some(m) = m.filter(|m| top.is_none_or(|t| m.middle() < t.middle())) {
                                 top = Some(m);
                             }
                         }
-                        if here {
-                            self.slide_text(c, top, text, *wavy, *scope);
-                        }
+                        self.slide_text(c, top, (e, n), (here, there), f64::INFINITY);
                     }
                     Technique::SlideIn { below, wavy, .. } if here => {
                         let d = if *below { 1.0 } else { -1.0 };
+                        if let Some(h) = e.heads.last() {
+                            self.draw_far_text(c, e.tweak(Obj::Technique(n)), t.scope(), (left - ts.slide_length * k, ypos(h.pos) + d * 1.1 * k), true);
+                        }
                         for h in &e.heads {
                             let y = ypos(h.pos);
                             self.slide_look(*wavy).draw(c, (left - ts.slide_length * k, y + d * 1.1 * k), (left, y + d * 0.15), false, false, (0.0, 1.0));
@@ -195,6 +189,10 @@ impl Engraver<'_> {
                     }
                     Technique::SlideOut { down, wavy, .. } if here => {
                         let d = if *down { 1.0 } else { -1.0 };
+                        if let Some(h) = e.heads.last() {
+                            let x = (0..e.heads.len()).map(right).fold(f64::NEG_INFINITY, f64::max) + ts.slide_length * k;
+                            self.draw_far_text(c, e.tweak(Obj::Technique(n)), t.scope(), (x, ypos(h.pos) + d * 1.1 * k), false);
+                        }
                         for (hi, h) in e.heads.iter().enumerate() {
                             let (y, xa) = (ypos(h.pos), right(hi));
                             self.slide_look(*wavy).draw(c, (xa, y + d * 0.15), (xa + ts.slide_length * k, y + d * 1.1 * k), false, false, (0.0, 1.0));
@@ -314,9 +312,9 @@ impl Engraver<'_> {
                 let from = c.boxes.len();
                 let mark = c.mark();
                 match tech {
-                    Technique::Slide { wavy, text, scope } => {
+                    Technique::Slide { wavy, .. } => {
                         let Some(nx) = next else { continue };
-                        let mut top: Option<SlideMid> = None;
+                        let mut top: Option<SlideSpan> = None;
                         let to: Vec<_> = nx.heads.iter().zip(&next_frets).collect();
                         for ((a, fa), (b, fb)) in e.heads.iter().zip(&frets).zip(to) {
                             let (mut ya, mut yb) = (fa.y, fb.y);
@@ -326,17 +324,20 @@ impl Engraver<'_> {
                             }
                             let pb = there.map(|x| (x - fb.w / 2.0 - self.tab_grace_width(nx) - 0.2, yb));
                             let m = self.slide_line(c, plan, x, here.then_some((cx + fa.w / 2.0 + 0.2, ya)), pb, (ya, yb), *wavy);
-                            if let Some(m) = m.filter(|m| top.is_none_or(|t| m.y < t.y)) {
+                            if let Some(m) = m.filter(|m| top.is_none_or(|t| m.middle() < t.middle())) {
                                 top = Some(m);
                             }
                         }
                         // Linked to a notation staff, whose slide has the text.
-                        if here && st.tab.as_ref().is_some_and(|t| t.alone) {
-                            self.slide_text(c, top.map(|m| SlideMid { y: m.y.min(-half + 0.2), ..m }), text, *wavy, *scope);
+                        if st.tab.as_ref().is_some_and(|t| t.alone) {
+                            self.slide_text(c, top, (e, n), (here, there.is_some()), -half + 0.2);
                         }
                     }
                     Technique::SlideIn { below, wavy, .. } if here => {
                         let d = if *below { 0.45 } else { -0.45 };
+                        if let Some(f) = frets.last() {
+                            self.draw_far_text(c, e.tweak(Obj::Technique(n)), tech.scope(), (cx - f.w / 2.0 - 0.2 - ts.slide_length, f.y + d), true);
+                        }
                         for f in &frets {
                             let xb = cx - f.w / 2.0 - 0.2;
                             self.slide_look(*wavy).draw(c, (xb - ts.slide_length, f.y + d), (xb, f.y - d), false, false, (0.0, 1.0));
@@ -344,6 +345,9 @@ impl Engraver<'_> {
                     }
                     Technique::SlideOut { down, wavy, .. } if here => {
                         let d = if *down { 0.45 } else { -0.45 };
+                        if let Some(f) = frets.last() {
+                            self.draw_far_text(c, e.tweak(Obj::Technique(n)), tech.scope(), (cx + f.w / 2.0 + 0.2 + ts.slide_length, f.y + d), false);
+                        }
                         for f in &frets {
                             let xa = cx + f.w / 2.0 + 0.2;
                             self.slide_look(*wavy).draw(c, (xa, f.y - d), (xa + ts.slide_length, f.y + d), false, false, (0.0, 1.0));
@@ -481,7 +485,10 @@ impl Engraver<'_> {
                 }
             }
             let color = Style::color(&ss.color);
-            c.in_color(color, |c| c.linked((si, vi, 0), Drawn::Slur(n), |c| draw_curve(c, own, x1, y1, x2, y2, sign * h, ss.midpoint_thickness, ss.endpoint_thickness)));
+            c.in_color(color, |c| c.linked((si, vi, 0), Drawn::Slur(n), |c| {
+                c.tweaked(super::texts_follow(own).as_ref(), None, |c| self.draw_slur_texts(c, plan, (si, vi), (a, b), own, Curve { a: (x1, y1), b: (x2, y2), h: sign * h }, x));
+                draw_curve(c, own, x1, y1, x2, y2, sign * h, ss.midpoint_thickness, ss.endpoint_thickness)
+            }));
         }
         if self.st.tab.slur_letters {
             self.draw_slur_letters(c, plan, si, vi, x);

@@ -6,7 +6,7 @@ use super::part::{decimal, hidden, side, PartWriter, Rank, What};
 use super::spans::{ottavas, Kind};
 use super::text;
 use super::xml::{Attrs, Xml};
-use crate::ast::{DrawbarSpec, LineText, Placement, StopJambSpec, SymbolKind};
+use crate::ast::{DrawbarSpec, LineText, Placement, StopJambSpec, SymbolKind, Technique};
 use crate::model::{dur_value, Event, HarpPedals, Mark, Staff, TextLine, Voice};
 use crate::pitch::{Frac, STEP_NAMES};
 use crate::tweak::{self, Obj};
@@ -32,17 +32,17 @@ fn loudness(name: &str) -> Option<u32> {
     })
 }
 
-fn text_of(t: &LineText) -> String {
+pub(super) fn text_of(t: &LineText) -> String {
     text::plain(&t.text, t.markup)
 }
 
 /// The text as an option: `None` if there is nothing to print.
-fn printed(t: &Option<LineText>) -> Option<String> {
+pub(super) fn printed(t: &Option<LineText>) -> Option<String> {
     t.as_ref().map(text_of).filter(|t| !t.is_empty())
 }
 
 /// Texts one after the other, as far as there are any.
-fn joined(a: Option<String>, b: Option<String>) -> String {
+pub(super) fn joined(a: Option<String>, b: Option<String>) -> String {
     [a, b].into_iter().flatten().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
@@ -221,13 +221,26 @@ impl PartWriter<'_> {
                 self.lines(st, (sp, vi), v);
                 self.written_ottavas((sp, vi), v);
                 self.marks_of_events(st, (sp, vi), v);
+                self.object_texts((sp, vi), v);
                 for c in v.counts.iter().filter(|c| !hidden(c.tweak.as_deref())) {
                     let every = c.every.unwrap_or(self.style.count.every).max(1);
                     let parens = c.parens.unwrap_or(self.style.count.parentheses);
-                    for (k, b) in st.bars.iter().filter(|b| b.start >= c.start && b.start < c.end).enumerate() {
-                        let n = c.from + k as u32;
-                        if n.is_multiple_of(every) && self.shown(sp, self.score.measure_at(b.start)) {
-                            self.put_words((sp, vi), b.start, Rank::Direction, true, &[], &if parens { format!("({n})") } else { n.to_string() });
+                    let bars: Vec<_> = st.bars.iter().filter(|b| b.start >= c.start && b.start < c.end).enumerate().map(|(k, b)| (c.from + k as u32, b.start)).collect();
+                    let numbers: Vec<_> = bars.iter().filter(|b| b.0.is_multiple_of(every)).collect();
+                    let texts = tweak::texts(c.tweak.as_deref()).cloned().unwrap_or_default();
+                    for (k, &&(n, t)) in numbers.iter().enumerate() {
+                        if !self.shown(sp, self.score.measure_at(t)) {
+                            continue;
+                        }
+                        let number = if parens { format!("({n})") } else { n.to_string() };
+                        let before = printed(&texts.before).filter(|_| k == 0);
+                        let after = printed(&texts.after).filter(|_| k + 1 == numbers.len());
+                        self.put_words((sp, vi), t, Rank::Direction, true, &[], &joined(Some(joined(before, Some(number))), after));
+                    }
+                    for (f, t) in texts.places() {
+                        let k = ((f * bars.len() as f64) as usize).min(bars.len().saturating_sub(1));
+                        if let Some(b) = bars.get(k).filter(|b| self.shown(sp, self.score.measure_at(b.1))) {
+                            self.put_words((sp, vi), b.1, Rank::Direction, true, &[], &text_of(t));
                         }
                     }
                 }
@@ -364,10 +377,13 @@ impl PartWriter<'_> {
                     (false, _) => "stop",
                 };
                 down = press;
+                let texts = tweak::texts(e.tweak(Obj::Pedal)).cloned().unwrap_or_default();
                 self.put(at, e.time, Rank::Direction, Some(false), |x| {
+                    printed(&texts.before).iter().for_each(|t| words(x, &[], t));
                     x.open("direction-type", &[]);
                     x.empty("pedal", &[("type", how), ("line", "no"), ("sign", "yes")]);
                     x.close();
+                    printed(&texts.after).iter().for_each(|t| words(x, &[], t));
                 });
             }
         }
@@ -549,6 +565,42 @@ impl PartWriter<'_> {
             }
             // The last words are before the dynamic it goes to.
             self.put_words(at, v.events[h.end.saturating_sub(1).max(h.start)].time, Rank::Direction, above, italic, &last);
+        }
+    }
+
+    /// The texts of slurs, pedals, vertical lines and slides from or to
+    /// nowhere, whose own elements hold none: directions where they are.
+    fn object_texts(&mut self, at: (usize, usize), v: &Voice) {
+        for (n, &(a, b)) in v.slurs.iter().enumerate() {
+            let (ea, eb) = (&v.events[a], &v.events[b]);
+            let own = ea.tweak(Obj::Slur(v.slurs[..n].iter().filter(|s| s.0 == a).count()));
+            let Some(t) = tweak::texts(own).filter(|_| !hidden(own)) else { continue };
+            let above = own.and_then(|t| t.above()).unwrap_or(true);
+            self.put_words(at, ea.time, Rank::Direction, above, &[], &printed(&t.before).unwrap_or_default());
+            self.words_along(at, v, (a, b), (ea.time, eb.time), above, &[], t);
+            self.put_words(at, eb.time, Rank::Direction, above, &[], &printed(&t.after).unwrap_or_default());
+        }
+        for (ei, e) in v.events.iter().enumerate() {
+            let own = e.tweak(Obj::Pedal);
+            if let Some(t) = tweak::texts(own).filter(|t| e.pedal == Some(true) && !t.along.is_empty() && !hidden(own)) {
+                let end = crate::layout::pedal_end(v, ei);
+                self.words_along(at, v, (ei, end), (e.time, if v.events[end].pedal.is_some() { v.events[end].time } else { v.events[end].end() }), false, &[], t);
+            }
+            for (n, (way, _)) in e.techniques.iter().enumerate().filter(|(_, (t, _))| matches!(t, Technique::SlideIn { .. } | Technique::SlideOut { .. })) {
+                let own = e.tweak(Obj::Technique(n));
+                if let Some(t) = tweak::texts(own).filter(|_| !hidden(own)) {
+                    let text = if matches!(way, Technique::SlideIn { .. }) { &t.before } else { &t.after };
+                    self.put_words(at, e.time, Rank::Direction, true, ITALIC, &printed(text).unwrap_or_default());
+                }
+            }
+        }
+        for l in v.vlines.iter().filter(|l| !hidden(l.tweak.as_deref())) {
+            let Some(t) = tweak::texts(l.tweak.as_deref()) else { continue };
+            let time = v.events[l.at].time;
+            for t in t.before.iter().chain(t.along.iter().map(|a| &a.1)) {
+                self.put_words(at, time, Rank::Direction, true, ITALIC, &text_of(t));
+            }
+            self.put_words(at, time, Rank::Direction, false, ITALIC, &printed(&t.after).unwrap_or_default());
         }
     }
 

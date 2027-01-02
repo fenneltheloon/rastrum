@@ -4893,7 +4893,16 @@ impl<'l> Parser<'l> {
         }
         let mut t = Tweak::default();
         let mut first = entry.positional().next().filter(|p| p.own);
+        // A slide from or to nowhere has one end for a text.
+        let given = |k: &str| entry.name() == "slide" && args.iter().any(|a| a.name.as_deref() == Some(k));
+        let one_way = if given("in") { Some(("before", "in")) } else { given("out").then_some(("after", "out")) };
         for a in std::mem::take(args) {
+            if let (Some((side, way)), Some(k @ ("before" | "after" | "along"))) = (one_way, a.name.as_deref()) {
+                if k != side {
+                    self.arg_error(&a, format!("a slide with `{way}:` takes no `{k}:`")).help(format!("its text goes at the end away from the note: `{side}:`"));
+                    continue;
+                }
+            }
             let own = match &a.name {
                 Some(k) => entry.params.iter().find(|p| p.name == k),
                 None => first.take(),

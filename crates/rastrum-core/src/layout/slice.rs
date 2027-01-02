@@ -26,7 +26,7 @@
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 
-use super::{mark_measure, notes_under, Around, BeamGroup, ChordDrawn, Engraver, Shape, SystemPlan, Unit, WholeVoice};
+use super::{mark_measure, notes_under, object_texts, Around, BeamGroup, ChordDrawn, Engraver, Shape, SystemPlan, Unit, WholeVoice};
 use crate::instruments::ClefKind;
 use crate::model::{CondensedGroup, Event, Part, Score, Staff, StaffSources, Voice};
 use crate::pitch::Frac;
@@ -442,6 +442,9 @@ impl<'a> Engraver<'a> {
         let lines = v.lines.iter().map(|l| (l.start, l.end, &l.tweak)).chain(v.text_lines.iter().map(|l| (l.start, l.end, &l.tweak)));
         let spread = v.lines.iter().filter(|l| l.spec.spread.is_some()).map(|l| (l.start, l.end));
         let spans = spans.chain(spread).chain(lines.filter(|l| tweak::texts(l.2.as_deref()).is_some()).map(|l| (l.0, l.1)));
+        let pedal = Engraver::pedals_held(v, w.m_first).map(|a| (a, object_texts::pedal_end(v, a)));
+        let pressed = (first..after).filter(|&i| ev[i].pedal == Some(true) && tweak::texts(ev[i].tweak(Obj::Pedal)).is_some_and(|t| !t.along.is_empty())).map(|a| (a, object_texts::pedal_end(v, a)));
+        let spans = spans.chain(pedal).chain(pressed);
         for (a, b) in spans.filter(|&(a, b)| touches(ev, w, a, b)) {
             lo = lo.min(a);
             hi = hi.max(b + 1);
@@ -657,7 +660,7 @@ impl Hash for BeamGroup {
 impl Shape {
     /// Hash it with another number for its beam group.
     fn hash_as<H: Hasher>(&self, beam: Option<usize>, state: &mut H) {
-        let Shape { stem, shared, hidden, head_dx, acc_dx, left, right, dot_x, rest_pos, beam: _, head_w, x_off, split, gap_acc, finger_left, finger_right, hands, sounding, levers } = self;
+        let Shape { stem, shared, hidden, head_dx, acc_dx, left, right, dot_x, rest_pos, beam: _, head_w, x_off, split, gap_acc, finger_left, finger_right, hands, sounding, levers, vline_left } = self;
         (stem, shared, hidden, rest_pos, beam, split, gap_acc).hash(state);
         hash_f64s(head_dx, state);
         acc_dx.len().hash(state);
@@ -665,7 +668,7 @@ impl Shape {
             x.map(f64::to_bits).hash(state);
         }
         hands.map(f64::to_bits).hash(state);
-        hash_f64s(&[*left, *right, *dot_x, *head_w, *x_off, *finger_left, *finger_right, *sounding, *levers], state);
+        hash_f64s(&[*left, *right, *dot_x, *head_w, *x_off, *finger_left, *finger_right, *sounding, *levers, *vline_left], state);
     }
 }
 
