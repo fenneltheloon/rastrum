@@ -31,10 +31,10 @@ use crate::rules::{FieldValue, RuleOut};
 use crate::style::Style;
 
 /// Roles whose layout does not use measured extents: the spacing of the music
-/// is worked out from estimates (lyrics, chord symbols, names), or the text
-/// is a few digits or letters.
+/// is worked out from estimates (the words of figured bass), or the text is a
+/// few digits or letters.
 const ESTIMATED: &[&str] = &[
-    "lyric", "chord", "numeral", "figured-bass", "name", "measure-number", "tuplet", "count", "tab", "tuning", "volta", "ottava", "fingering", "pluck", "string-number", "bend", "slide", "slur-letter", "tacet",
+    "figured-bass", "measure-number", "tuplet", "count", "tab", "tuning", "volta", "ottava", "fingering", "pluck", "string-number", "bend", "slide", "slur-letter", "tacet",
 ];
 
 /// The room a text takes, in staff spaces: its width, and its reach above and
@@ -133,6 +133,11 @@ impl<'a> Text<'a> {
     /// A text of a line (`#line`, `#cresc`).
     pub fn line(role: &'a str, scope: u32, t: &'a crate::ast::LineText, size: f64) -> Self {
         Text { markup: t.markup, ..Text::plain(role, scope, &t.text, size) }
+    }
+
+    /// A chord symbol, numeral or figures.
+    pub(crate) fn symbol(d: &'a crate::chord_symbols::Drawn, size: f64, scope: u32) -> Self {
+        Text { markup: true, ..Text::plain(d.kind.role(), scope, &d.markup, size) }
     }
 
     /// Its name among the measured texts, if its layout uses its real extent.
@@ -287,6 +292,8 @@ pub struct TextRequests {
     pub texts: Vec<TextRequest>,
     pub scopes: Vec<Vec<RuleOut>>,
     pub dynamics: BTreeMap<String, InlineGlyphs>,
+    /// The music font's glyphs in chord symbols and numerals.
+    pub glyphs: BTreeMap<String, InlineGlyphs>,
     pub style: TextOnly,
     pub staff_space_mm: f64,
     /// The blocks whose definitions the texts may use (see [`Output::typst`]).
@@ -330,7 +337,7 @@ pub fn text_requests(out: &Output, all: bool) -> TextRequests {
     let defaults = crate::rules::defaults();
     let default_font = out.style.text.font == Style::default().text.font;
     let mut texts = vec![];
-    let mut dynamics = BTreeMap::new();
+    let (mut dynamics, mut glyphs) = (BTreeMap::new(), BTreeMap::new());
     for sys in &out.systems {
         for t in &sys.texts {
             let Some(key) = request_key(t, 0) else { continue };
@@ -342,19 +349,22 @@ pub fn text_requests(out: &Output, all: bool) -> TextRequests {
             }
         }
         dynamics.extend(sys.dynamics.iter().map(|(k, v)| (k.clone(), v.clone())));
+        glyphs.extend(sys.glyphs.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
-    TextRequests { texts, scopes: out.scopes.clone(), dynamics, style: TextOnly { text: out.style.text.clone() }, staff_space_mm: out.page.staff_space_mm, typst: out.typst.clone() }
+    TextRequests { texts, scopes: out.scopes.clone(), dynamics, glyphs, style: TextOnly { text: out.style.text.clone() }, staff_space_mm: out.page.staff_space_mm, typst: out.typst.clone() }
 }
 
 /// True if a text in the default font is as large as its estimate says: plain
 /// ASCII, upright, and under no rule but the default ones that make a text
-/// bold that the engraver takes to be bold.
+/// bold that the engraver takes to be bold; or a chord symbol or numeral under
+/// no rule.
 fn estimate_holds(t: &TextItem, rules: &[RuleOut], defaults: &[RuleOut]) -> bool {
     let bold = t.style == "bold";
-    !t.markup
+    let symbol = crate::ast::SymbolKind::is_role(t.role);
+    (!t.markup || symbol)
         && t.args.is_empty()
         && (bold || t.style == "normal")
-        && t.text.bytes().all(|b| (b' '..=b'~').contains(&b))
+        && (symbol || t.text.bytes().all(|b| (b' '..=b'~').contains(&b)))
         && rules.iter().filter(|r| r.applies(t.role)).all(|r| bold && defaults.contains(r) && r.body.contains("weight: \"bold\""))
 }
 
@@ -396,9 +406,33 @@ mod tests {
         assert_eq!(asked("#tempo(4=60)[Lento] #part(violin)[ c4^\"dolce\" d e f ]"), Vec::<String>::new());
         assert_eq!(asked("#part(violin)[ c4^\"dolce\" d^\"più\" e^#markup[*arco*] f^#markup(style: \"italic\")[sul G] ]").len(), 3);
         assert_eq!(asked("#part(violin)[ #show markup: set text(tracking: 1pt)\n c4^\"dolce\" d e f ]"), ["dolce"]);
-        assert_eq!(asked("#set text(font: \"EB Garamond\")\n#tempo[Lento] #part(violin)[ c4^\"dolce\" d e f #lyrics[ a b c d ] ]"), ["dolce", "Lento"]);
+        assert_eq!(asked("#set text(font: \"EB Garamond\")\n#tempo[Lento] #part(violin)[ c4^\"dolce\" d e f #lyrics[ a b c d ] ]"), ["a", "dolce", "b", "c", "d", "Violin", "Lento"]);
+        // Chord symbols are markup, but of the engraver's own.
+        let sung = "#chords[ C#m7b5 s1 ] #part(soprano)[ c4 d e f #lyrics[ one, two three four ] ]";
+        assert_eq!(asked(sung), Vec::<String>::new());
+        assert_eq!(asked(&format!("#show chords: set text(weight: \"bold\")\n{sung}")).len(), 1);
+        assert_eq!(asked("#part(soprano)[ c4 d e f #lyrics[ für two three four ] ]"), ["für"]);
         let out = outline("#part(violin)[ c4^\"dolce\" d e f ]");
-        assert_eq!(text_requests(&out, true).texts.len(), 1, "a host with its own fonts measures them all");
+        assert_eq!(text_requests(&out, true).texts.len(), 2, "a host with its own fonts measures them all");
+    }
+
+    #[test]
+    fn lyrics_chords_and_names_take_their_measured_width() {
+        let src = "#set text(font: \"EB Garamond\")\n#chords[ C s4 G7 s2. ]\n#part(soprano, name: \"Solo\")[ c4 d e f #lyrics[ one \"two,\" three~four five ] ]\n#part(alto)[ c1 ]";
+        // The distance between two notes' texts, and where the staves start.
+        let gap = |o: &Output, a: &str, b: &str| {
+            let x = |s: &str| o.systems[0].texts.iter().find(|t| t.text.contains(s)).unwrap().x;
+            x(b) - x(a)
+        };
+        let guess = |r: &TextRequest| crate::render::text_width(&r.text, r.size, false);
+        let plain = measured(src, guess);
+        for (role, a, b) in [("lyric", "one", "two"), ("lyric", "three", "four"), ("chord", "C", "G")] {
+            let wide = measured(src, |r| if r.role == role && (r.text.contains(a) || r.text.contains(b)) { 20.0 } else { guess(r) });
+            assert!(gap(&wide, a, b) >= 20.0 && gap(&plain, a, b) < 20.0, "{role} {a}: {}", gap(&wide, a, b));
+        }
+        let wide = measured(src, |r| if r.role == "name" { 30.0 } else { guess(r) });
+        let x = |o: &Output| o.systems[0].texts.iter().find(|t| t.role == "name").unwrap().x;
+        assert!((x(&wide) - 30.0).abs() < 1.0 && x(&plain) < 15.0, "{}", x(&wide));
     }
 
     #[test]

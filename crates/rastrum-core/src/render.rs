@@ -1327,8 +1327,9 @@ impl Canvas {
             }
             return;
         }
+        let probe = Text::symbol(d, size, self.scope).with(&self.fields).key().map(|k| (k, size));
         self.grow(x0, y - d.top.max(0.6) * size, x0 + w, y - d.bottom.min(0.0) * size);
-        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: d.kind.role(), markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe: None, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default(), rise: 0.0, close: 0.0 });
+        self.texts.push(TextItem { x, y, text: d.markup.clone(), size, anchor, style: "normal", role: d.kind.role(), markup: true, args: String::new(), scope: self.scope, enclosure: None, plain: d.plain.clone(), probe, fields: self.fields.clone(), laid_out_scope: None, fx: TextFx::default(), rise: 0.0, close: 0.0 });
     }
 
     fn grow_text(&mut self, x: f64, y: f64, e: Extent, anchor: &str) {

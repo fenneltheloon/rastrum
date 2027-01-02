@@ -163,6 +163,10 @@ baseline, in staff spaces (in JSON, `[width, above, below]`).
 texts line up. For a text whose request has `framed: true`, which goes in an
 enclosure, `below` is 0.25 em plus only what a show rule adds.
 
+Chord symbols and Roman numerals are markup that calls the Typst package's own functions
+(`#cs-glyph("…")`); the music font's glyphs in them are in `glyphs`. If you cannot typeset those, leave
+them out.
+
 The outline is an `Output` whose systems hold only texts, one system for each
 movement with music. Nothing is spaced or drawn for it, and engraving next with
 the same sources evaluates nothing again. A text that depends on the system

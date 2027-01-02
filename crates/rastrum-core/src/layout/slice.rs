@@ -175,6 +175,7 @@ impl Slice<'_> {
             // Only for the shapes and the spacing, which are done.
             active: vec![],
             system_chord_widths: vec![],
+            name_widths: Default::default(),
             cue_up,
             hs: st.notes.notehead_scale,
             cur: Default::default(),

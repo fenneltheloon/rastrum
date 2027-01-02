@@ -1277,6 +1277,23 @@ mod tests {
         assert!(with_measured_texts("#part(violin)[ c4^#markup[#foo] d e f ]", &rastrum_core::source::no_loader, &opts, Path::new(".")).is_ok());
     }
 
+    /// Lyrics, chord symbols and names get the room they take in the font
+    /// they are set in.
+    #[test]
+    fn the_music_is_spaced_for_the_text_font() {
+        let src = "#chords[ C#m7b5 8 Dmaj7 8 G s2. ]\n#part(soprano, name: \"Mezzosoprano\")[ c'8 d e f g a b c #lyrics[ mum worn mint woman film milk swim home ] ]\n#part(alto)[ c'1 ]";
+        let out = |set: &str| with_measured_texts(&format!("{set}\n{src}"), &rastrum_core::source::no_loader, &Options { width: Some(rastrum_core::layout::UNBROKEN), ..Default::default() }, Path::new(".")).unwrap();
+        let plain = out("");
+        let x = |o: &rastrum_core::Output, role: &str, n: usize| o.systems[0].texts.iter().filter(|t| t.role == role).nth(n).unwrap().x;
+        for (role, elements, n) in [("lyric", "lyrics", 4), ("chord", "chords", 0)] {
+            let wide = out(&format!("#show {elements}: set text(tracking: 3pt)"));
+            assert!(x(&wide, role, n + 1) - x(&wide, role, n) > x(&plain, role, n + 1) - x(&plain, role, n) + 0.5, "{role}");
+        }
+        let wide = out("#show names: set text(tracking: 3pt)");
+        assert!(x(&wide, "name", 0) > x(&plain, "name", 0) + 3.0);
+        assert!((x(&out("#set text(font: \"Noto Sans\")"), "name", 0) - x(&plain, "name", 0)).abs() > 0.1);
+    }
+
     /// Show rules that make a text larger or put it in a frame make room for it.
     #[test]
     fn show_rules_that_enlarge_a_text_move_it() {
