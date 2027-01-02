@@ -41,7 +41,8 @@ pub fn set_clock(now: fn() -> f64) {
     let _ = crate::clock::HOST.set(now);
 }
 
-/// The bundled text fonts: Noto Serif, Noto Sans and Noto Music.
+/// The bundled text fonts: Noto Serif, Noto Sans, Noto Music and the fonts
+/// for code and equations.
 pub fn bundled_fonts() -> impl Iterator<Item = Vec<u8>> {
     crate::bundle::FONTS.iter().map(|(_, packed)| crate::bundle::unpack(packed))
 }

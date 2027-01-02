@@ -47,6 +47,35 @@ fn library() -> &'static LazyHash<Library> {
     LIBRARY.get_or_init(|| LazyHash::new(Library::builder().build()))
 }
 
+/// The characters of a document that no font has, each once.
+fn missing(doc: &PagedDocument) -> String {
+    use typst::layout::{Frame, FrameItem};
+    fn walk(frame: &Frame, out: &mut String) {
+        for (_, item) in frame.items() {
+            match item {
+                FrameItem::Group(g) => walk(&g.frame, out),
+                FrameItem::Text(t) => {
+                    // In the order of the text, which right to left is not
+                    // that of the glyphs.
+                    let mut ranges: Vec<_> = t.glyphs.iter().filter(|g| g.id == 0).map(|g| g.range()).collect();
+                    ranges.sort_by_key(|r| r.start);
+                    for range in ranges {
+                        for c in t.text.get(range).unwrap_or_default().chars() {
+                            if !c.is_whitespace() && !c.is_control() && !out.contains(c) {
+                                out.push(c);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = String::new();
+    doc.pages().iter().for_each(|p| walk(&p.frame, &mut out));
+    out
+}
+
 pub struct RWorld {
     root: PathBuf,
     main: FileId,
@@ -131,6 +160,9 @@ impl RWorld {
         let Warned { output, warnings } = typst::compile::<PagedDocument>(self);
         for w in warnings.iter() {
             eprintln!("{}", self.format_diag(w));
+        }
+        if let Some(d) = output.as_ref().ok().and_then(|doc| crate::fonts::missing_characters(&missing(doc))) {
+            eprintln!("{}", d.render(self, crate::color()));
         }
         output.map_err(|e| e.to_vec())
     }
@@ -291,11 +323,25 @@ impl World for RWorld {
 mod tests {
     use super::*;
 
-    /// The bundled fonts unpack to the two variable Noto families and Noto Music.
+    /// Characters no font has are found, in the text's order, and equations
+    /// and code have fonts without the system's.
+    #[test]
+    fn characters_without_a_font() {
+        // (The configuration is this thread's: no system fonts.)
+        crate::fonts::configure_project(crate::fonts::FontConfig { ignore_system: true, ..Default::default() });
+        let doc = |text: &str| RWorld::new(std::env::temp_dir(), format!("#set text(font: \"Noto Serif\")\n{text}"), true).compile_raw_quiet().unwrap();
+        assert_eq!(missing(&doc("Gloria שלום #box[日本 日]")), "שלום日本");
+        assert_eq!(missing(&doc("Ёлка `code` $sum_i x^2 / alpha$")), "");
+        let d = crate::fonts::missing_characters("日").unwrap();
+        assert!(d.help[0].contains("--font-path"), "{:?}", d.help);
+    }
+
+    /// The bundled fonts unpack to the two variable Noto families, Noto Music and
+    /// the fonts Typst sets code and equations in.
     #[test]
     fn bundled_fonts_unpack() {
         let mut families: Vec<String> = crate::bundle::FONTS.iter().flat_map(|(_, p)| Font::iter(Bytes::new(unpack(p))).map(|f| f.info().family.clone())).collect();
         families.dedup();
-        assert_eq!(families, ["Noto Serif", "Noto Sans", "Noto Music"]);
+        assert_eq!(families, ["Noto Serif", "Noto Sans", "Noto Music", "DejaVu Sans Mono", "New Computer Modern Math"]);
     }
 }

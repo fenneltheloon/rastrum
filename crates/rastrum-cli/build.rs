@@ -13,6 +13,16 @@ const FONTS: &[&str] = &[
     "noto-music/NotoMusic-Regular.ttf",
 ];
 
+/// Typst's own fonts for code and equations, which the `typst-assets` crate
+/// brings: PostScript names and the files they become.
+const TYPST_FONTS: &[(&str, &str)] =
+    &[("DejaVuSansMono", "DejaVuSansMono.ttf"), ("DejaVuSansMono-Bold", "DejaVuSansMono-Bold.ttf"), ("NewCMMath-Book", "NewCMMath-Book.otf")];
+
+fn postscript_name(font: &[u8]) -> Option<String> {
+    let face = ttf_parser::Face::parse(font, 0).ok()?;
+    face.names().into_iter().filter(|n| n.name_id == ttf_parser::name_id::POST_SCRIPT_NAME).find_map(|n| n.to_string())
+}
+
 /// The first of `candidates` that holds `file`: the repository's copy
 /// (`../../assets/...`, `../../typst/...`), or, in the package published to
 /// crates.io, the copy that scripts/stage-crates.sh puts in `bundled/`.
@@ -42,12 +52,18 @@ fn main() {
     println!("cargo:rustc-env=RASTRUM_TYPST_PACKAGE_VERSION={version}");
     // Release builds compress harder; debug builds stay quick to build.
     let level = if std::env::var("PROFILE").as_deref() == Ok("release") { 22 } else { 3 };
+    let pack = |data: &[u8], name: &str| {
+        let packed = zstd::bulk::compress(data, level).expect("compress font");
+        std::fs::write(out.join(format!("{name}.zst")), packed).unwrap();
+    };
     for f in FONTS {
         let src = assets.join(f);
         println!("cargo:rerun-if-changed={}", src.display());
         let data = std::fs::read(&src).unwrap_or_else(|e| panic!("read {}: {e}", src.display()));
-        let packed = zstd::bulk::compress(&data, level).expect("compress font");
-        let name = std::path::Path::new(f).file_name().unwrap().to_string_lossy().to_string();
-        std::fs::write(out.join(format!("{name}.zst")), packed).unwrap();
+        pack(&data, std::path::Path::new(f).file_name().unwrap().to_str().unwrap());
+    }
+    for (name, file) in TYPST_FONTS {
+        let data = typst_assets::fonts().find(|d| postscript_name(d).as_deref() == Some(name)).unwrap_or_else(|| panic!("typst-assets has no {name}"));
+        pack(data, file);
     }
 }

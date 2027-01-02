@@ -219,6 +219,22 @@ code.
 Writes all systems stacked into one standalone SVG with embedded text. No page
 is involved: this is the quickest way to get an image of some music.
 
+= `rastrum fonts`
+<rastrum-fonts>
+Downloads fonts for languages whose script the bundled fonts lack, and music fonts to use besides Bravura.
+
+```sh
+rastrum fonts                        # list them, with what is installed
+rastrum fonts install ja             # a language, by its tag or name
+rastrum fonts install hebrew leland  # several, languages and music fonts alike
+```
+
+They go to your own font folder, where rastrum and other programs find them, and a font that is
+there already is left alone. These are the fonts that the installer offers:
+#cross-link("/getting-started/installation.typ", reference: <fonts-the-installer-downloads>)[Fonts]
+lists them and says where they go and come from. The download needs `curl` or `wget`, and each file is
+checked against its SHA-256.
+
 = `rastrum versions`
 <rastrum-versions>
 The versions fetched for projects that are #cross-link("/guide/multi-file.typ", reference: <pinning-the-version>)[pinned] to them.
@@ -236,7 +252,7 @@ is a folder in `~/.local/share/rastrum/versions` on Linux,
 `%LOCALAPPDATA%\rastrum\versions` on Windows, or in the folder that `RASTRUM_VERSIONS` names. The
 download needs `curl` or `wget` and is checked against the release's checksums.
 
-`new`, `migrate`, `mdbook` and `versions` always run in the version you call. Every other
+`new`, `migrate`, `mdbook`, `versions` and `fonts` always run in the version you call. Every other
 command, `rastrum style` and `rastrum explain` included, runs in the version that the project asks
 for.
 
