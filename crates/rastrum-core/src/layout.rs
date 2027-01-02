@@ -1920,10 +1920,19 @@ impl<'a> Engraver<'a> {
         let mut lyric_lines: std::collections::BTreeMap<(usize, usize), Vec<(Frac, f64, f64, f64)>> = Default::default();
         // Fingering diagrams of each staff, above and below it.
         let mut diagrams: BTreeMap<(usize, bool), Vec<(Frac, f64, f64)>> = BTreeMap::new();
+        // Dynamics that texts go beside, on the line of each staff.
+        let mut dynamics: BTreeMap<_, Vec<DynamicPlace>> = BTreeMap::new();
         for (si, st) in s.staves.iter().enumerate() {
             for (vi, v) in st.voices.iter().enumerate() {
                 for ei in events_in(v, u.first) {
                     let e = &v.events[ei];
+                    if let Some((row, mut d)) = self.dynamic_place(si, vi, ei) {
+                        // One at the start of the next bar is on the same line.
+                        if let Some((r, n)) = v.events.get(ei + 1).filter(|n| n.measure == u.last + 1).and_then(|_| self.dynamic_place(si, vi, ei + 1)) {
+                            d.next_bar = (r == row && (d.texts || n.texts)).then_some(n.left);
+                        }
+                        dynamics.entry(row).or_default().push(d);
+                    }
                     for (f, d) in diagram::diagrams(e) {
                         let l = diagram::DiagramLayout::of(d, f.scope, self.st);
                         let mid = self.shapes[si][vi][ei].head_w / 2.0;
@@ -2113,6 +2122,21 @@ impl<'a> Engraver<'a> {
                 if let Some(i) = col_of(t) {
                     mins.push((i, n, ly + LYRIC_GAP));
                 }
+            }
+        }
+        // Consecutive dynamics, where a text beside one needs room: else the
+        // second would move to the right of its note (Gould, p. 103).
+        for list in dynamics.values_mut() {
+            list.sort_by(|a, b| a.time.cmp(&b.time));
+            for w in list.windows(2).filter(|w| w[0].texts || w[1].texts) {
+                if let (Some(i), Some(j)) = (col_of(w[0].time), col_of(w[1].time)) {
+                    if j > i {
+                        mins.push((i, j, w[0].right + w[1].left + w[0].gap));
+                    }
+                }
+            }
+            if let Some((i, d, left)) = list.last().and_then(|d| Some((col_of(d.time)?, d, d.next_bar?))) {
+                mins.push((i, n, d.right + left + d.gap - pad));
             }
         }
         // Consecutive fingering diagrams of one staff.
@@ -5860,6 +5884,24 @@ impl<'a> Engraver<'a> {
         DynamicRow { rooms, before, after, shift }
     }
 
+    /// The dynamics of an event as the spacing sees them, and the line they
+    /// are on.
+    fn dynamic_place(&self, si: usize, vi: usize, ei: usize) -> Option<((usize, usize, Option<bool>), DynamicPlace)> {
+        let v = &self.s.staves[si].voices[vi];
+        let e = v.events.get(ei)?;
+        let first = e.dynamics.first()?;
+        let r = self.dynamic_row(e, &e.dynamics.iter().collect::<Vec<_>>(), self.st.dynamics.scale * Self::k(e), 0.0, f64::INFINITY);
+        let core = r.rooms.iter().sum::<f64>() + 0.4 * (r.rooms.len() - 1) as f64 - r.before - r.after;
+        let half = self.shapes[si][vi][ei].head_w / 2.0;
+        // A hairpin to the next dynamic is seen between them.
+        let hairpin = v.hairpins.iter().any(|h| h.start == ei && v.events[h.start + 1..=h.end].iter().position(|e| !e.dynamics.is_empty()) == Some(h.end - h.start - 1));
+        let gap = if hairpin { MIN_HAIRPIN + 1.2 * self.st.dynamics.hairpin_gap } else { 0.5 };
+        let above = dynamic_tweak(e, first).and_then(Tweak::above).or(e.dyn_above);
+        let line = if v.dyn_line == Some(DynPlace::Between) { vi + 1 } else { 0 };
+        let texts = e.dynamics.iter().any(|d| tweak::texts(dynamic_tweak(e, d)).is_some());
+        Some(((si, line, above), DynamicPlace { time: e.time, left: core / 2.0 + r.before - half, right: core / 2.0 + r.after + half, texts, gap, next_bar: None }))
+    }
+
     /// The size of the texts beside a dynamic drawn at the scale `dsc`.
     fn dynamic_text_size(&self, own: Option<&Tweak>, dsc: f64) -> f64 {
         self.st.text.expression_size * own.map_or(1.0, Tweak::size) * dsc / self.st.dynamics.scale
@@ -7728,6 +7770,18 @@ struct DynamicRow {
     before: f64,
     after: f64,
     shift: f64,
+}
+
+/// The dynamics of an event as the spacing sees them: the room either side of
+/// where the event is, whether texts are beside them, the least gap to the
+/// next ones, and the room those need left of them if they start the next bar.
+struct DynamicPlace {
+    time: Frac,
+    left: f64,
+    right: f64,
+    texts: bool,
+    gap: f64,
+    next_bar: Option<f64>,
 }
 
 /// The shortest a hairpin is beside texts on its line; where the texts leave
