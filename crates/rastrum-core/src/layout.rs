@@ -36,6 +36,7 @@ mod tab;
 mod texts;
 pub(crate) use tab::fret_labels;
 mod techniques;
+mod turns;
 
 /// Space between a clef change drawn before a barline and the barline.
 const CLEF_CHANGE_GAP: f64 = 0.6;
@@ -648,6 +649,8 @@ struct Engraver<'a> {
     system_chord_widths: Vec<Option<f64>>,
     /// Room for the instrument names of later systems and of the first.
     name_widths: [std::cell::OnceCell<f64>; 2],
+    /// The rests that pages may end at, once asked for.
+    turn_rests: std::cell::OnceCell<turns::Turns>,
     /// Whether each of them shows only its bass (see [`Engraver::repeated_bass`]).
     system_chord_bass: Vec<bool>,
     /// The system-wide numerals and figures as drawn, by their place in
@@ -693,6 +696,10 @@ pub const UNBROKEN: f64 = 1.0e5;
 /// (Dorico's default).
 const FIRST_INDENT: f64 = 6.0;
 
+/// What a system saves that ends where the page can be turned
+/// (`layout.page-turns: "rests"`): enough to leave it half empty.
+const TURN_BONUS: f64 = 3.0;
+
 /// Width of the mark where a bar divided between systems breaks off.
 const SPLIT_MARK_WIDTH: f64 = 1.0;
 
@@ -717,6 +724,11 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
     let mut out = Output { long_bars, ..Output::of(score, style, page) };
     if drawn {
         out.systems = slice::draw_systems(&e, &systems);
+        if e.turns().is_some() {
+            for (plan, sys) in systems.iter().zip(&mut out.systems) {
+                sys.turn = Some(e.turn_after(plan.units.end - 1));
+            }
+        }
     }
     out
 }
@@ -852,6 +864,7 @@ impl<'a> Engraver<'a> {
             chords: BTreeMap::new(),
             system_chord_widths: vec![],
             name_widths: Default::default(),
+            turn_rests: Default::default(),
             system_chord_bass: vec![],
             system_analysis: vec![],
             whole: vec![],
@@ -2462,14 +2475,16 @@ impl<'a> Engraver<'a> {
 
     /// How far the staves of a system start from the left margin: room for
     /// the names and brackets, and on the first system for the indent
-    /// (`layout.first-indent`), measured from where the later systems start.
+    /// (`layout.first-indent`), measured from where the later systems start
+    /// (`layout.indent`).
     fn system_indent(&self, first: bool) -> f64 {
-        let mut names = self.names_width(first);
+        let half = self.page.line_width / 2.0;
+        let later = self.names_width(false).max(self.st.later_indent(self.page.staff_space_mm).min(half));
+        let mut names = if first { self.names_width(true).max(later) } else { later };
         if first {
-            let later = self.names_width(false);
-            let indent = self.st.first_indent(self.page.staff_space_mm).unwrap_or_else(|| self.auto_first_indent(later));
+            let indent = self.st.first_indent(self.page.staff_space_mm).unwrap_or_else(|| self.auto_first_indent(self.names_width(false)));
             if indent > 0.0 {
-                names = names.max(later + indent.min(self.page.line_width / 2.0));
+                names = names.max((later + indent).min(half.max(later)));
             }
         }
         names + self.bracket_space()
@@ -2661,10 +2676,10 @@ impl<'a> Engraver<'a> {
     }
 
     /// Whether a system must end after unit `j`, when it starts at unit `i`:
-    /// at a `#break`, or once it holds `layout.bars-per-system` bars.
-    fn must_end(&self, i: usize, j: usize) -> bool {
+    /// at a `#break`, or once it holds its `bars` (`layout.bars-per-system`).
+    fn must_end(&self, i: usize, j: usize, bars: Option<usize>) -> bool {
         let (a, b) = (self.units[i].first, self.units[j].last);
-        self.s.measures[b].break_after || self.st.bars_per_system().is_some_and(|n| self.bars_in(a, b) >= n)
+        self.s.measures[b].break_after || bars.is_some_and(|n| self.bars_in(a, b) >= n)
     }
 
     /// The width systems fill, and where each ends. On a page as wide as the
@@ -2677,11 +2692,13 @@ impl<'a> Engraver<'a> {
         if !self.page.fit_width || (self.st.layout.template == "blank" && line < UNBROKEN) {
             return (line, self.choose_breaks(line));
         }
+        let counts = self.st.bars_per_system();
         let mut ends = vec![];
         let mut widest: f64 = 0.0;
         let mut i = 0;
         while i < self.units.len() {
-            let j = (i..self.units.len()).find(|&j| self.must_end(i, j)).unwrap_or(self.units.len() - 1);
+            let bars = counts.get(ends.len()).or(counts.last()).copied().flatten();
+            let j = (i..self.units.len()).find(|&j| self.must_end(i, j, bars)).unwrap_or(self.units.len() - 1);
             let first = i == 0;
             let start = self.system_indent(first) + self.prefix(i, first).end;
             widest = widest.max(start + self.place_units(i..j + 1, f64::INFINITY).2);
@@ -2751,8 +2768,12 @@ impl<'a> Engraver<'a> {
         }
         let (first_indent, later_indent) = (self.system_indent(true), self.system_indent(false));
         let avail_from = |i: usize| total - if i == 0 { first_indent } else { later_indent } - self.prefix(i, i == 0).end;
-        let per_system = self.st.bars_per_system();
+        let counts = self.st.bars_per_system();
+        let (listed, per_system) = counts.split_at(counts.len() - 1);
+        let per_system = per_system[0];
         let keep = self.inside_bar_repeats();
+        // Systems that end at a long rest leave time to turn the page.
+        let turns: Option<Vec<f64>> = (self.st.layout.page_turns == "rests" && self.turns().is_some()).then(|| (0..n).map(|k| self.turn_after(k)).collect());
         // A system starting at unit 0 is the first; others are not.
         let fill = self.st.spacing.last_system_fill;
         let mut best = vec![f64::INFINITY; n + 1];
@@ -2760,7 +2781,31 @@ impl<'a> Engraver<'a> {
         best[n] = 0.0;
         let normal: Vec<f64> = self.units.iter().map(|u| u.width_at(1.0)).collect();
         let least: Vec<f64> = self.units.iter().map(|u| u.width_at(self.min_stretch())).collect();
-        for i in (0..n).rev() {
+        // The systems that a list gives their bars one by one come first.
+        let mut ends: Vec<usize> = vec![];
+        for bars in listed {
+            let i = ends.last().copied().unwrap_or(0);
+            let avail = avail_from(i).max(1.0);
+            let mut squeezed = 0.0;
+            let mut end = n;
+            for j in i..n {
+                squeezed += least[j] + if j > i { self.units[j].change_width } else { 0.0 };
+                if squeezed > avail && j > i {
+                    end = j;
+                    break;
+                }
+                if self.must_end(i, j, *bars) {
+                    end = j + 1;
+                    break;
+                }
+            }
+            if i == n {
+                break;
+            }
+            ends.push(end);
+        }
+        let start = ends.last().copied().unwrap_or(0);
+        for i in (start..n).rev() {
             let avail = avail_from(i).max(1.0);
             let (mut squeezed, mut used, mut wanted) = (0.0, 0.0, 0.0);
             for j in i..n {
@@ -2795,9 +2840,11 @@ impl<'a> Engraver<'a> {
                 let cost = cost + tight * tight * 10.0 + if squeeze > 0.0 { 1.5 + squeeze * squeeze * 100.0 } else { 0.0 };
                 // Between layouts that are about as evenly full, prefer even
                 // numbers of bars per system (phrases are usually 2, 4 or 8 bars).
-                let cost = cost + if bars % 2 == 1 && per_system.is_none() { self.st.spacing.odd_bars_penalty } else { 0.0 };
+                let turn = turns.as_ref().filter(|_| end < n).map_or(0.0, |t| (t[j] / turns::SECONDS).min(1.0));
+                let cost = cost + if bars % 2 == 1 && per_system.is_none() && turn < 1.0 { self.st.spacing.odd_bars_penalty } else { 0.0 };
                 let short = per_system.filter(|_| end < n && !self.s.measures[u.last].break_after).map_or(0, |n| n.saturating_sub(bars));
                 let cost = cost + short as f64 * 50.0;
+                let cost = cost - TURN_BONUS * turn;
                 if best[end].is_finite() && cost + best[end] < best[i] {
                     best[i] = cost + best[end];
                     next[i] = end;
@@ -2812,8 +2859,7 @@ impl<'a> Engraver<'a> {
                 next[i] = i + 1;
             }
         }
-        let mut ends = vec![];
-        let mut i = 0;
+        let mut i = start;
         while i < n {
             i = next[i];
             ends.push(i);
@@ -3399,6 +3445,7 @@ impl<'a> Engraver<'a> {
                 })
             }),
             keep_with_next: s.measures[m_last].split_end && self.o.is_part_score(),
+            turn: None,
             air,
             spread: spread.flatten(),
         }

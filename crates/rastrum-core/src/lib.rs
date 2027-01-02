@@ -446,12 +446,14 @@ pub(crate) fn check_long_system(doc: &ast::Document, score: &model::Score, style
         return;
     }
     // The most bars between two places where a system must end.
-    let (mut run, mut longest) = (0, 0);
+    let counts = style.bars_per_system();
+    let (mut run, mut longest, mut systems) = (0, 0, 0);
     for m in &score.measures {
         run += usize::from(!m.split_start);
         longest = longest.max(run);
-        if m.break_after || style.bars_per_system().is_some_and(|n| run >= n) {
+        if m.break_after || counts.get(systems).or(counts.last()).copied().flatten().is_some_and(|n| run >= n) {
             run = 0;
+            systems += 1;
         }
     }
     if longest <= SNIPPET_BARS {
@@ -1237,6 +1239,68 @@ mod layout_tests {
         let out = engrave("#set bar-numbers(interval: 10)\n#part(fl)[ c1 ]", &Options::default()).unwrap();
         assert_eq!(out.style.bar_numbers.interval, 10);
         assert!(out.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn bars_for_each_system() {
+        let of = |list: &str, music: &str| bars(&engrave(&format!("#set layout(bars-per-system: {list})\n#meter(4/4)\n#part(flute)[ {music} |. ]"), &Options::default()).unwrap());
+        let music = ["c1"; 13].join(" | ");
+        assert_eq!(of("(3, 2, 4)", &music), [3, 2, 4, 4]);
+        assert_eq!(of("(3,)", &music), [3, 3, 3, 3, 1]);
+        assert_eq!(of("(20, 2)", &music), [13]);
+        // The width decides the rest, and a break ends a system early.
+        assert_eq!(of("(3, 2, auto)", &music), [3, 2, 8]);
+        assert_eq!(of("(3, 2, 4)", &music.replacen("c1 |", "c1 | c1 #break |", 1)), [2, 2, 4, 4, 2]);
+        let a5 = Options { style: serde_json::json!({"page.size": "a5", "layout.bars-per-system": "1, 2, auto"}), ..Default::default() };
+        let paper = bars(&engrave(&format!("#part(flute)[ {music} |. ]"), &a5).unwrap());
+        assert!(paper.len() > 2 && paper[..2] == [1, 2] && paper.iter().sum::<i32>() == 13, "{paper:?}");
+        // A bar that does not fit goes on the next system.
+        let full = ["c16 d e f g a b c c, d e f g a b c,"; 6].join(" | ");
+        let tight = bars(&engrave(&format!("#part(flute)[ {full} |. ]"), &Options { style: serde_json::json!({"page.size": "a5", "layout.bars-per-system": "(6, 1)"}), ..Default::default() }).unwrap());
+        assert!(tight[0] < 6 && tight[1] == 1, "{tight:?}");
+    }
+
+    #[test]
+    fn values_that_are_no_layout() {
+        for (key, bad) in [("bars-per-system", "(4, 0)"), ("bars-per-system", "(auto, 4)"), ("systems-per-page", "2.5"), ("systems-per-page", "(2, 3)"), ("indent", "auto"), ("page-turns", "maybe")] {
+            let out = engrave(&format!("#set page(paper: \"a4\")\n#set layout({key}: {bad})\n#part(fl)[ c1 |. ]"), &Options::default()).unwrap();
+            assert!(out.diagnostics.iter().any(|d| d.message.contains(&format!("`layout.{key}`"))), "{key}: {bad} {:?}", out.diagnostics);
+        }
+        let out = engrave("#set page(paper: \"auto\")\n#set layout(systems-per-page: 2)\n#part(fl)[ c1 |. ]", &Options::default()).unwrap();
+        assert!(out.diagnostics.iter().any(|d| d.message.contains("layout.systems-per-page")), "{:?}", out.diagnostics);
+    }
+
+    /// The seconds to turn the page after each system.
+    fn turns(music: &str, set: &str, opts: &Options) -> Vec<Option<f64>> {
+        let src = format!("#set page(paper: \"a5\")\n#set layout(bars-per-system: 2{set})\n#meter(4/4)\n#tempo(4=60)\n{music}");
+        engrave(&src, opts).unwrap().systems.iter().map(|s| s.turn).collect()
+    }
+
+    #[test]
+    fn time_to_turn_the_page() {
+        let part = Options { template: Some("parts".into()), ..Default::default() };
+        let flute = "#part(flute)[ c'1 | c2 r | r4 c2. | c1 | R1 | c1 | c1 | R1 | #tempo(4=120) R1 | c |. ]";
+        assert_eq!(turns(flute, "", &part), [3.0, 4.0, 0.0, 4.0, 0.0].map(Some));
+        assert_eq!(turns(flute, "", &Options::default()), [None; 5]);
+        assert_eq!(turns(flute, ", page-turns: none", &part), [None; 5]);
+        assert!(turns(flute, ", page-turns: rests", &Options::default()).iter().all(Option::is_some));
+        // One hand is enough, but every player has to rest.
+        let piano = "#part(piano)[ #staff[ c'1 | c | c | c |. ] #staff[ c1 | c2 r | r2 c | c1 |. ] ]";
+        assert_eq!(turns(piano, "", &part)[0], Some(4.0));
+        let two = "#part(fl1)[ c'1 | c | c | c |. ]\n#part(fl2)[ c'1 | c2 r | r2 c | c1 |. ]";
+        assert_eq!(turns(two, "", &part)[0], Some(0.0));
+    }
+
+    #[test]
+    fn later_systems_are_indented() {
+        let first_x = |set: &str| -> Vec<f64> {
+            let out = engrave(&format!("#set page(paper: \"a5\")\n#set layout(bars-per-system: 1{set})\n#part(fl)[ c1 | c |. ]"), &Options { part: Some("fl".into()), ..Default::default() }).unwrap();
+            out.systems.iter().map(staff_start).collect()
+        };
+        assert_eq!(first_x(", first-indent: 0").iter().map(|x| x.round()).collect::<Vec<_>>(), [0.0, 0.0]);
+        assert_eq!(first_x(", first-indent: 0, indent: 5").iter().map(|x| x.round()).collect::<Vec<_>>(), [5.0, 5.0]);
+        assert_eq!(first_x(", indent: 5").iter().map(|x| x.round()).collect::<Vec<_>>(), [11.0, 5.0]);
+        assert_eq!(first_x(", first-indent: 3, indent: 5").iter().map(|x| x.round()).collect::<Vec<_>>(), [8.0, 5.0]);
     }
 
     #[test]

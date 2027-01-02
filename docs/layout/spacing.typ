@@ -86,7 +86,8 @@ default); `#set spacing(min-stretch: 1)` never goes below the normal spacing.
 ```
 
 `break` forces a break, and `#set layout(bars-per-system: 4)` puts the same
-number of bars in every system (see #cross-link("/layout/templates.typ", reference: <bars-per-system>)[templates and layout]).
+number of bars in every system, or with a list, `(4, 4, 3)`, in each in turn (see
+#cross-link("/layout/templates.typ", reference: <bars-per-system>)[templates and layout]).
 Written inside a bar, `break` divides the bar between two systems (see
 #cross-link("/guide/bars.typ", reference: <breaks-in-the-middle-of-a-bar>)[Breaks in the middle of a bar]).
 
@@ -222,6 +223,11 @@ shrink by up to 30% for it.
 #set page(justify-fill: 0.8, max-system-gap: 12)
 #set page(max-staff-spread: 0)
 ```
+
+How many systems a page has can also be fixed
+(#cross-link("/layout/templates.typ", reference: <systems-per-page>)[`layout.systems-per-page`]), and in part scores, a page that
+the player has to turn ends where there is time for it
+(#cross-link("/layout/templates.typ", reference: <page-turns>)[`layout.page-turns`]).
 
 A page of `auto` height, which is as tall as its music, always has
 `page.system-gap` between its systems.

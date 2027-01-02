@@ -177,6 +177,7 @@ impl Slice<'_> {
             active: vec![],
             system_chord_widths: vec![],
             name_widths: Default::default(),
+            turn_rests: Default::default(),
             cue_up,
             hs: st.notes.notehead_scale,
             cur: Default::default(),

@@ -230,6 +230,11 @@ pub struct SystemOut {
     /// (Gould, p. 490).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub keep_with_next: bool,
+    /// How long the player has to turn the page after this system, in seconds
+    /// at the tempo there: the rests at its end and at the start of the next.
+    /// Only where pages end at rests (`layout.page-turns`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn: Option<f64>,
     /// The white space inside the system's top and bottom edges, on average
     /// over its width: how far off the music seems, where one high or low
     /// note makes the system taller. Pages are balanced by it (`page.justify`).

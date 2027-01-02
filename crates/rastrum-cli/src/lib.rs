@@ -1462,6 +1462,41 @@ mod tests {
         assert!(all[0].0.abs() < 0.1, "{all:?}");
     }
 
+    /// How many systems go on each page: a fixed number, or as few as it takes
+    /// to turn the page at a rest.
+    #[cfg(feature = "embed-typst")]
+    #[test]
+    fn systems_go_where_the_layout_wants_them() {
+        use typst::layout::{Frame, FrameItem};
+        fn systems(frame: &Frame) -> usize {
+            frame.items().map(|(_, item)| match item {
+                FrameItem::Group(g) => systems(&g.frame),
+                FrameItem::Image(_, size, _) if size.x.to_pt() > 150.0 => 1,
+                _ => 0,
+            }).sum()
+        }
+        let pages = |music: &str, style: serde_json::Value| {
+            let src = format!("#set page(paper: \"a5\")\n#set layout(template: \"parts\", bars-per-system: 2)\n#meter(4/4)\n#tempo(4=120)\n#part(fl)[ {music} c'1 |. ]");
+            let out = rastrum_core::engrave(&src, &Options { style, ..Default::default() }).unwrap();
+            let Doc::Paged(doc) = typeset(&out, std::env::temp_dir()).unwrap() else { unreachable!() };
+            doc.pages().iter().map(|p| systems(&p.frame)).collect::<Vec<_>>()
+        };
+        let bars = |n: usize| "c4 d e f | ".repeat(n);
+        for justify in ["auto", "none"] {
+            assert_eq!(pages(&bars(25), serde_json::json!({"layout.systems-per-page": 5, "page.justify": justify})), [5, 5, 3]);
+        }
+        // More than fit: as many as do.
+        let full = pages(&bars(59), serde_json::json!({"layout.page-turns": "none"}));
+        assert_eq!(pages(&bars(59), serde_json::json!({"layout.systems-per-page": 30})).iter().sum::<usize>(), full.iter().sum::<usize>());
+        // Three pages, turned after the first: at the rest, two systems early.
+        let n = full[0];
+        let music = |rest: usize| format!("{}R1 | R1 | {}", bars(2 * rest - 1), bars(2 * (3 * n - 2 - rest)));
+        let turned = |turns: &str| pages(&music(n - 2), serde_json::json!({"layout.page-turns": turns, "rests.multi-rests": "off"}));
+        let (none, auto) = (turned("none"), turned("auto"));
+        assert!(none.len() == 3 && auto.len() == 3, "{none:?} {auto:?}");
+        assert!(none[0] > n - 2 && auto[0] == n - 2, "{none:?} {auto:?}");
+    }
+
     /// An edit in one system leaves the other pages as they were, to the hash
     /// the preview names them by, so that it renders and loads only one.
     #[cfg(feature = "embed-typst")]

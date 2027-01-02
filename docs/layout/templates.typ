@@ -48,9 +48,15 @@ name.
   [`blank-systems: 6`],
   [with `blank`: how many systems instead; `auto` (the default) fills `blank-pages`],
   [`bars-per-system: 4`],
-  [four bars in each system; `auto` (the default) fits as many as balance the systems],
+  [four bars in each system; `auto` (the default) fits as many as balance the systems, and a list gives the systems theirs one by one: see #link(<bars-per-system>)[below]],
+  [`systems-per-page: 8`],
+  [at most eight systems on a page: see #link(<systems-per-page>)[below]; `auto` (the default) for as many as fit],
+  [`page-turns: auto`],
+  [where the pages end that are turned: see #link(<page-turns>)[below]],
   [`first-indent: 8`],
   [how far a movement's first system is indented, in staff spaces or as a length (`12mm`); `auto` by default: see #link(<first-system-indent>)[below]],
+  [`indent: 4`],
+  [how far the systems after the first are indented (`0` by default)],
 )
 
 `--set` and Typst's `style:` argument name them `layout.template` and
@@ -208,6 +214,93 @@ A bar too wide to fit with the others still goes on a system of its own, and
 the last system holds what is left. A multi-bar rest counts as the bars it
 stands for.
 
+A list gives the systems of each movement their bars one by one, and its last
+number goes on for the systems after it. Here the first system has three bars,
+the second two, and every other one four:
+
+```rastrum
+#set layout(bars-per-system: (3, 2, 4))
+#meter(4/4)
+#part(flute)[ g1 | a | b | c | d | c | b | a | g | f | e | d | c |. ]
+```
+
+End the list with `auto` to lay out only the first systems by hand, and leave
+the others to Rastrum: `bars-per-system: (3, 2, auto)`.
+
+= Systems per page
+<systems-per-page>
+`systems-per-page` is the most systems that go on a page. Every page that more
+music follows gets that many, as long as they fit, and the systems move apart to
+#cross-link("/layout/spacing.typ", reference: <filling-the-page>)[fill it]:
+
+#example(page: true, ```rastrum
+#set info(title: [Study])
+#set page(paper: "a6", flipped: true)
+#set layout(systems-per-page: 2, bars-per-system: 2)
+#meter(4/4)
+#part(cello)[ c4 d e f | g a b c | c b a g | f e d c | c d e f | g f e d | c1 |. ]
+```)
+
+Where they do not fit as they are, the systems and their staves first come a
+little closer, as far as `staves.least-gap` lets them. A page on which they
+still do not fit, such as a first page with a large title block, gets fewer. With
+the #link(<empty-staves>)[`blank` template], the staves are spread over the whole
+page: `#set layout(template: "blank", systems-per-page: 12)` is manuscript paper
+with twelve staves.
+
+= Page turns
+<page-turns>
+A player needs a hand free to turn a page, so the pages of a part should end at
+a rest (Gould, #emph[Behind Bars], pp. 559–561; Ross, #emph[The Art of Music Engraving and
+Processing], p. A-4). Only right-hand pages are turned: a left-hand page and the
+right-hand page after it lie open together (see
+#cross-link("/layout/pages.typ", reference: <facing-pages-and-binding>)[facing pages]).
+
+#table(
+  columns: 2,
+  table.header([`page-turns`], [Where the pages end that are turned]),
+  [`auto` (default)],
+  [in part scores: after the system with the best rest for it, when that takes no more pages; in other outputs, wherever the page is full],
+  [`rests`],
+  [in any output, at the best rest, even if a page stays partly empty or the music takes another page for it; systems also end at long rests where they can],
+  [`none`],
+  [wherever the page is full],
+)
+
+Here the flute rests for three bars after the third. The first page has room
+for another system, but ends before the rest, so that the player can turn in it:
+
+#example(page: true, part: "flute", ```rastrum
+#set info(title: [Turning])
+#set page(paper: "a6")
+#meter(4/4)
+#tempo(4=120)
+#part(flute)[
+  c8 d e f g f e d | c8 d e f g f e d | c8 d e f g f e d | 
+  R1*3 |
+  c8 d e f g f e d | c8 d e f g f e d | c8 d e f g f e d |
+  c8 d e f g f e d | c8 d e f g f e d | c8 d e f g f e d |
+  c8 d e f g f e d | c8 d e f g f e d | c8 d e f g f e d |
+  c8 d e f g f e d | c1 |.
+]
+```)
+
+What counts is the time there is to turn, by the tempo: the rests at the end of
+the page and at the start of the next, together. Four seconds are enough, as in
+Gould's table; where no rest is that long, the longest one is taken. Of a piano
+or harp part, one hand that rests is enough. Of several players who read one
+part score, all of them rest. Cue notes count as rests, and a movement's end is
+always a good place, unless the next one follows `attacca`.
+
+With `first-side: auto`, the music ends on a right-hand page, so how many
+pages there are decides which of them are turned. In a piece with an odd number of
+pages, it may help to start on a left-hand page instead:
+`#set page(first-side: left)`.
+
+To turn somewhere else, use `none` and decide with
+#link(<bars-per-system>)[`bars-per-system`] and
+#link(<systems-per-page>)[`systems-per-page`].
+
 = Indent of the first system
 <first-system-indent>
 The first system of a piece, and of every movement, starts farther to the right
@@ -248,6 +341,10 @@ systems start:
 
 Full names that need more room than the indent push the system farther in. An
 indent is never more than half the line.
+
+`indent` moves the systems after the first, which otherwise start at the margin
+or after their short names: `#set layout(indent: 4)` starts them at least 4 staff
+spaces in, and the first one its `first-indent` from there.
 
 With `auto`, only music on paper is indented: a
 #cross-link("/layout/pages.typ", reference: <paper>)[page with a width]. A page

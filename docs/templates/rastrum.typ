@@ -111,7 +111,7 @@
   let fits(a, b, first) = measure(body(a, b, first)).height <= ch
   let breaks-before(i) = mvs.any(m => m.first_system == i and m.start in ("page", "odd-page"))
   // Pages whose systems move apart to fill them come from the package.
-  let filled = ch != float.inf * 1pt and p.at("justify") != "none" and st.layout.template != "blank"
+  let filled = ch != float.inf * 1pt and rastrum._plans-pages(data) and st.layout.template != "blank"
   let pages = if filled {
     rastrum.render-systems(data, page-breaks: true, split: true, scope: own, divider-outset: calc.min(ml, mr) / 2, title: tb)
       .enumerate()

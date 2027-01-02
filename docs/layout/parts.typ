@@ -98,6 +98,9 @@ and puts their names together at the top, unless its
   [the running header upright (it is italic by default)],
 )
 
+Pages end where the player has time to turn them, if there is such a place: see
+#cross-link("/layout/templates.typ", reference: <page-turns>)[page turns].
+
 = Settings per output
 <settings-per-output>
 `#set score(…)` changes the full score only, and `#set part(…)` the part scores
