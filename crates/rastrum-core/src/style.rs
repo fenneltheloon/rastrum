@@ -418,7 +418,9 @@ style_group!(DynamicStyle, "dynamics", "Dynamics and hairpins", "Dynamics, hairp
     hairpin_opening: f64 = 1.1; "Height of a hairpin's open end."
     hairpin_gap: f64 = 0.9; "Gap between two hairpins that meet on the same note, and between a hairpin and a dynamic."
     hairpin_lane_gap: f64 = 1.6; "Vertical distance between overlapping (named) hairpins."
-    color: String = s("auto"); "Colour of dynamics and hairpins; `auto` is black."
+    hairpin_text: String = s("outside"); "Where the texts along a hairpin go: `outside`, beyond it from the staff, or `inline`, in a gap in the hairpin."
+    text_gap: f64 = 0.4; "Gap between a dynamic or hairpin and the texts beside it."
+    color: String = s("auto"); "Colour of dynamics and hairpins; `auto` is black. The texts beside them are coloured by `#show dynamics: set text(fill: …)`."
 });
 
 style_group!(BarlineStyle, "barlines", "Barlines", "Barline thickness and how barlines connect staves." {
@@ -810,7 +812,7 @@ style_group!(SulStyle, "sul", "Sul (string) lines", "Passages on one string, `#s
 });
 
 style_group!(LineStyle, "lines", "Lines", "Lines over the music (`#line`) and beside chords (`#vline`): the defaults for what a line's arguments leave out, and how lines are drawn. Their text is the `line` element." {
-    style: String = s("solid"); "The body of a line: `solid`, `dashed`, `dotted`, `wavy` or `zigzag`."
+    style: String = s("solid"); "The body of a line: `solid`, `dashed`, `dotted`, `wavy`, `zigzag`, `double` or `none`."
     start: String = s("none"); "The cap at the start of a line: `none`, `arrow`, `open-arrow`, `hook` (bent toward the staff), `hook-up`, `hook-down` or `bar`."
     end: String = s("none"); "The cap at the end of a line, as `lines.start`."
     placement: String = s("above"); "The side of the staff a line goes when its placement is `auto`: `above` or `below`. The lower voice of a staff with several voices puts its lines below."
@@ -1337,6 +1339,7 @@ const CATEGORY_OF_KEY: &[(&str, Category)] = {
         ("barre.line", Engraving),
         ("lines.placement", Notation),
         ("lines.continuation-text", Notation),
+        ("dynamics.hairpin-text", Notation),
         ("cresc.form", Notation),
         ("cresc.cresc-text", Notation),
         ("cresc.dim-text", Notation),
@@ -1415,6 +1418,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
     ("lines.start", crate::parser::LINE_CAPS),
     ("lines.end", crate::parser::LINE_CAPS),
     ("lines.placement", &["above", "below"]),
+    ("dynamics.hairpin-text", &["outside", "inline"]),
     ("cresc.form", crate::parser::CRESC_FORMS),
     ("cresc.style", crate::parser::CRESC_STYLES),
     ("cresc.hairpin-style", crate::parser::HAIRPIN_STYLES),

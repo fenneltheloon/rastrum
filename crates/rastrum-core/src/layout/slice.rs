@@ -26,12 +26,13 @@
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 
-use super::{mark_measure, notes_under, Around, BeamGroup, ChordDrawn, Engraver, Shape, SystemPlan, Unit, WholeVoice};
+use super::{mark_measure, notes_under, object_texts, Around, BeamGroup, ChordDrawn, Engraver, Shape, SystemPlan, Unit, WholeVoice};
 use crate::instruments::ClefKind;
 use crate::model::{CondensedGroup, Event, Part, Score, Staff, StaffSources, Voice};
 use crate::pitch::Frac;
 use crate::render::{Drawn, PageOut, SourceLink, SystemOut};
 use crate::style::Style;
+use crate::tweak::{self, Obj};
 use crate::Options;
 
 /// Measures kept before the first of the system. Two, so that no measure of
@@ -437,9 +438,26 @@ impl<'a> Engraver<'a> {
         let mut lo = first.saturating_sub(EVENTS_BEFORE);
         let mut hi = (after + 1).min(ev.len());
         let spans = v.slurs.iter().copied().chain(v.hairpins.iter().map(|h| (h.start, h.end)));
+        // Texts along a line are placed by the time of all of it.
+        let lines = v.lines.iter().map(|l| (l.start, l.end, &l.tweak)).chain(v.text_lines.iter().map(|l| (l.start, l.end, &l.tweak)));
+        let spread = v.lines.iter().filter(|l| l.spec.spread.is_some()).map(|l| (l.start, l.end));
+        let spans = spans.chain(spread).chain(lines.filter(|l| tweak::texts(l.2.as_deref()).is_some()).map(|l| (l.0, l.1)));
+        let pedal = Engraver::pedals_held(v, w.m_first).map(|a| (a, object_texts::pedal_end(v, a)));
+        let pressed = (first..after).filter(|&i| ev[i].pedal == Some(true) && tweak::texts(ev[i].tweak(Obj::Pedal)).is_some_and(|t| !t.along.is_empty())).map(|a| (a, object_texts::pedal_end(v, a)));
+        let spans = spans.chain(pedal).chain(pressed);
         for (a, b) in spans.filter(|&(a, b)| touches(ev, w, a, b)) {
             lo = lo.min(a);
             hi = hi.max(b + 1);
+        }
+        // So are those of an octave line, whose options are at its start.
+        if ev.iter().any(|e| e.tweak(Obj::Ottava).is_some()) {
+            let goes_on = |i: usize| ev[i].ottava != 0 && ev[i].ottava_by_hand == Some(true) && ev[i].ottava == ev[i - 1].ottava && ev[i - 1].ottava_by_hand == Some(true);
+            while lo > 0 && lo < ev.len() && goes_on(lo) {
+                lo -= 1;
+            }
+            while hi > 0 && hi < ev.len() && goes_on(hi) {
+                hi += 1;
+            }
         }
         let bent = |e: &Event| e.heads.iter().any(|h| h.bent > 0);
         let groups = &self.beams[si][vi];
@@ -542,6 +560,9 @@ impl<'a> Engraver<'a> {
         (voice.counts, origin.counts) = keep(&v.counts, |_, c| {
             (c.start < w.end && c.end > w.start).then(|| {
                 let mut c = c.clone();
+                if tweak::texts(c.tweak.as_deref()).is_some() {
+                    c.whole = Some((c.from, st.bars.iter().filter(|b| b.start >= c.start && b.start < c.end).count() as u32));
+                }
                 c.from += st.bars[..first_bar].iter().filter(|b| b.start >= c.start && b.start < c.end).count() as u32;
                 c.start = c.start.max(bars_from);
                 c.end = c.end.min(w.end);
@@ -642,7 +663,7 @@ impl Hash for BeamGroup {
 impl Shape {
     /// Hash it with another number for its beam group.
     fn hash_as<H: Hasher>(&self, beam: Option<usize>, state: &mut H) {
-        let Shape { stem, shared, hidden, head_dx, acc_dx, left, right, dot_x, rest_pos, beam: _, head_w, x_off, split, gap_acc, finger_left, finger_right, hands, sounding, levers } = self;
+        let Shape { stem, shared, hidden, head_dx, acc_dx, left, right, dot_x, rest_pos, beam: _, head_w, x_off, split, gap_acc, finger_left, finger_right, hands, sounding, levers, vline_left } = self;
         (stem, shared, hidden, rest_pos, beam, split, gap_acc).hash(state);
         hash_f64s(head_dx, state);
         acc_dx.len().hash(state);
@@ -650,7 +671,7 @@ impl Shape {
             x.map(f64::to_bits).hash(state);
         }
         hands.map(f64::to_bits).hash(state);
-        hash_f64s(&[*left, *right, *dot_x, *head_w, *x_off, *finger_left, *finger_right, *sounding, *levers], state);
+        hash_f64s(&[*left, *right, *dot_x, *head_w, *x_off, *finger_left, *finger_right, *sounding, *levers, *vline_left], state);
     }
 }
 

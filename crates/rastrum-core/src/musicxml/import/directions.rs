@@ -21,13 +21,14 @@ pub(super) enum Say {
     Mark(String),
     /// A command before a note: `#pedals(…)`.
     Here(String),
-    /// The start of a hairpin or of *cresc.* and its line, and its number.
-    Swell(&'static str, String),
-    SwellEnd(String),
+    /// The start of a hairpin or of *cresc.* and its line, its options and its
+    /// number; its end with the options that adds.
+    Swell(&'static str, Option<String>, String),
+    SwellEnd(Option<String>, String),
     /// The start of a line and its options, and its end with what the end
     /// adds to them.
     Line(Vec<String>, String),
-    LineEnd(Option<String>, String),
+    LineEnd(Vec<String>, String),
     /// An octave line: octaves up, its number; 0 ends it.
     Octave(i32, String),
 }
@@ -127,6 +128,29 @@ pub(super) fn read(n: Node, first: bool, lost: &mut Lost) -> Vec<Say> {
     let italic = words.first().is_some_and(|w| w.is("font-style", "italic"));
     let bold = words.first().is_some_and(|w| w.is("font-weight", "bold"));
 
+    // Words in one direction with a dynamic, a hairpin, a pedal or the end of a
+    // line are the texts before and after it.
+    let owner = |t: &Node| match t.tag_name().name() {
+        "dynamics" => dynamics(*t).len() == 1,
+        "wedge" | "pedal" => true,
+        "bracket" => t.attribute("type") == Some("stop"),
+        _ => false,
+    };
+    let others = types.iter().filter(|t| !t.has_tag_name("words")).count();
+    let at = types.iter().position(owner).filter(|_| others == 1 && !spoken);
+    let side_text = |words: &[Node]| {
+        let text = words.iter().filter_map(|w| w.text()).collect::<Vec<_>>().join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+        let bold = words.first().is_some_and(|w| w.is("font-weight", "bold"));
+        (!text.is_empty()).then(|| if bold { format!("[{}]", styled(&text, false, true)) } else { string(&text) })
+    };
+    let (before, after) = at.map_or((None, None), |i| (side_text(&types[..i]), side_text(&types[i + 1..])));
+    spoken |= at.is_some();
+    let options = || {
+        let all: Vec<String> = [("before", &before), ("after", &after)].iter().filter_map(|(k, t)| t.as_ref().map(|t| format!("{k}: {t}"))).collect();
+        all.join(", ")
+    };
+    let with = |name: &str| if before.is_some() || after.is_some() { format!("{name}({})", options()) } else { name.to_string() };
+
     for t in &types {
         match t.tag_name().name() {
             "rehearsal" => {
@@ -147,12 +171,17 @@ pub(super) fn read(n: Node, first: bool, lost: &mut Lost) -> Vec<Say> {
                 if found.is_empty() {
                     lost.add("dynamic that Rastrum does not have", "dynamics that Rastrum does not have");
                 }
-                out.extend(found.into_iter().map(Say::Dynamic));
+                // Touching the dynamic, which markup does after a `#`.
+                let touching = |t: &Option<String>| t.as_ref().map_or(String::new(), |t| if t.starts_with('[') { format!("#{t}") } else { t.clone() });
+                out.extend(found.into_iter().map(|d| Say::Dynamic(format!("{}{d}{}", touching(&before), touching(&after)))));
             }
             "wedge" => match t.attribute("type") {
-                Some("crescendo") => out.push(Say::Swell("<", number(*t))),
-                Some("diminuendo") => out.push(Say::Swell(">", number(*t))),
-                Some("stop") => out.push(Say::SwellEnd(number(*t))),
+                Some(way @ ("crescendo" | "diminuendo")) => {
+                    // Words after its start stand before it all the same.
+                    let text = at.and_then(|_| side_text(&words)).map(|t| format!("before: {t}"));
+                    out.push(Say::Swell(if way == "crescendo" { "<" } else { ">" }, text, number(*t)))
+                }
+                Some("stop") => out.push(Say::SwellEnd(at.and_then(|_| side_text(&words)).map(|t| format!("after: {t}")), number(*t))),
                 _ => {}
             },
             name @ ("dashes" | "bracket") => match t.attribute("type") {
@@ -166,7 +195,7 @@ pub(super) fn read(n: Node, first: bool, lost: &mut Lost) -> Vec<Say> {
                     // Dashes and brackets are numbered apart from wedges.
                     let id = format!("{name}{}", number(*t));
                     if let (Some(s), "dashes") = (swell, name) {
-                        out.push(Say::Swell(s, id));
+                        out.push(Say::Swell(s, None, id));
                         spoken = true;
                         continue;
                     }
@@ -185,7 +214,8 @@ pub(super) fn read(n: Node, first: bool, lost: &mut Lost) -> Vec<Say> {
                 }
                 Some("stop") => {
                     let id = format!("{name}{}", number(*t));
-                    out.push(Say::LineEnd(hook(*t).map(|h| format!("end: {h}")), id));
+                    let text = at.and_then(|_| side_text(&words));
+                    out.push(Say::LineEnd(hook(*t).map(|h| format!("end: {h}")).into_iter().chain(text.map(|t| format!("end-text: {t}"))).collect(), id));
                 }
                 _ => {}
             },
@@ -200,9 +230,8 @@ pub(super) fn read(n: Node, first: bool, lost: &mut Lost) -> Vec<Say> {
                 }
             }
             "pedal" => match t.attribute("type") {
-                Some("start" | "resume" | "sostenuto") => out.push(Say::Mark("#ped".into())),
-                Some("change") => out.push(Say::Mark("#ped".into())),
-                Some("stop" | "discontinue") => out.push(Say::Mark("#pedup".into())),
+                Some("start" | "resume" | "sostenuto" | "change") => out.push(Say::Mark(with("#ped"))),
+                Some("stop" | "discontinue") => out.push(Say::Mark(with("#pedup"))),
                 _ => {}
             },
             "scordatura" => {

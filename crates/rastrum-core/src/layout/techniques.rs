@@ -7,20 +7,24 @@
 //! slide joins two fret numbers and a bend is an arrow, curving up out of the
 //! staff to the amount bent or back down to the fret the string returns to.
 
-use super::lines::Look;
+use super::lines::{line_parts, settle, Look, Stretch};
+use super::object_texts::{Curve, SlideSpan};
 use super::{art_far_rank, art_glyph, break_glyph, draw_curve, digits_width_tuplet, draw_tuplet_digits, staff_half_height, ypos, Engraver, SystemPlan};
-use crate::ast::{Articulation, Technique};
+use crate::ast::{Articulation, LineText, Technique};
 use crate::glyphs::glyph;
 use crate::model::{Dir, EvKind, Event, TextLine};
 use crate::measure::Text;
 use crate::render::{text_width, Canvas, Drawn};
 use crate::style::Style;
-use crate::tweak::{Obj, Tweak};
+use crate::tweak::{self, MarkTexts, Obj, Tweak};
 
 /// The text lines that are playing techniques.
 const TECHNIQUE_LINES: &[&str] = &["vibrato", "palm-mute", "let-ring", "harmonic"];
 
 const LINE: f64 = 0.16;
+
+/// The gap between a line and the texts beside and along it.
+const TEXT_GAP: f64 = 0.4;
 
 /// The systems' stretch a staff is drawn for.
 #[derive(Clone, Copy)]
@@ -32,17 +36,9 @@ pub(super) struct Extent {
 }
 
 impl Extent {
-    fn has(&self, m: usize) -> bool {
+    pub(super) fn has(&self, m: usize) -> bool {
         m >= self.m_first && m <= self.m_last
     }
-}
-
-/// The middle of a slide's line, and how steep it is.
-#[derive(Clone, Copy)]
-struct SlideMid {
-    x: f64,
-    y: f64,
-    slope: f64,
 }
 
 /// A bend's amount, in quarter tones, as printed: ¼, ½, full, 1½, 2.
@@ -89,13 +85,15 @@ impl Engraver<'_> {
         let k = Self::k(e);
         let len = self.st.techniques.slide_length;
         let (mut left, mut right) = (0.0f64, 0.0f64);
-        for (t, _) in &e.techniques {
+        for (n, (t, _)) in e.techniques.iter().enumerate() {
+            let texts = self.slide_room(e, n);
+            right = right.max(texts.1);
             match t {
-                Technique::SlideIn { .. } => left = left.max(len + 0.3),
-                Technique::SlideOut { .. } => right = right.max(len + 0.3),
+                Technique::SlideIn { .. } => left = left.max(len + 0.3 + texts.0 / k),
+                Technique::SlideOut { .. } => right = right.max(len + 0.3 + texts.1 / k),
                 Technique::Slide { text, .. } => {
                     let text = text.as_ref().unwrap_or(&self.st.techniques.slide_text);
-                    right = right.max(1.6).max(text_width(text, self.st.techniques.size, false) + 0.8);
+                    right = right.max(1.6).max(text_width(text, self.st.techniques.size, false) + 0.8 + texts.1);
                 }
                 Technique::Bend { .. } => right = right.max(1.2),
                 Technique::BendBy { release, .. } => right = right.max(if *release { 3.4 } else { 2.0 }),
@@ -115,7 +113,7 @@ impl Engraver<'_> {
     /// A slide from `a` to `b`, whose ends may be in other systems: the part
     /// in this one keeps the slope of the whole (Gould, "Over a system break").
     #[allow(clippy::too_many_arguments)]
-    fn slide_line(&self, c: &mut Canvas, plan: &SystemPlan, x: Extent, a: Option<(f64, f64)>, b: Option<(f64, f64)>, ends: (f64, f64), wavy: Option<bool>) -> Option<SlideMid> {
+    fn slide_line(&self, c: &mut Canvas, plan: &SystemPlan, x: Extent, a: Option<(f64, f64)>, b: Option<(f64, f64)>, ends: (f64, f64), wavy: Option<bool>) -> Option<SlideSpan> {
         let mid = (ends.0 + ends.1) / 2.0;
         let a = a.unwrap_or((x.x0 + plan.prefix - 0.6, mid));
         let b = b.unwrap_or((x.x_end - 0.4, mid));
@@ -123,18 +121,16 @@ impl Engraver<'_> {
             return None;
         }
         self.slide_look(wavy).draw(c, a, b, false, false, (0.0, 1.0));
-        Some(SlideMid { x: (a.0 + b.0) / 2.0, y: (a.1 + b.1) / 2.0, slope: ((b.1 - a.1) / (b.0 - a.0)).abs() })
+        Some(SlideSpan { a, b })
     }
 
-    /// The text of a slide to the next note, over the middle of its line.
-    fn slide_text(&self, c: &mut Canvas, at: Option<SlideMid>, text: &Option<String>, wavy: Option<bool>, scope: u32) {
+    /// The texts of the `n`th technique of `e`, a slide to the next note, over
+    /// its line.
+    fn slide_text(&self, c: &mut Canvas, at: Option<SlideSpan>, (e, n): (&Event, usize), ends: (bool, bool), limit: f64) {
+        let Technique::Slide { wavy, text, scope } = &e.techniques[n].0 else { return };
         let text = text.as_ref().unwrap_or(&self.st.techniques.slide_text);
         let wavy = wavy.unwrap_or(self.st.techniques.slide_style == "wavy");
-        if let (Some(m), false) = (at, text.is_empty()) {
-            // The higher the steeper the line, whose upper half is under it.
-            let rise = m.slope * text_width(text, self.st.techniques.size, false) / 2.0;
-            c.text_in(scope, m.x, m.y - rise - if wavy { 0.95 } else { 0.6 }, text.clone(), self.st.techniques.size, "middle", "normal", "slide");
-        }
+        self.draw_slide_texts(c, at, e.tweak(Obj::Technique(n)), text, *scope, wavy, ends, limit);
     }
 
     /// The slides, bends and open ties of a notation staff.
@@ -159,12 +155,12 @@ impl Engraver<'_> {
                 let from = c.boxes.len();
                 let mark = c.mark();
                 match t {
-                    Technique::Slide { wavy, text, scope } => {
+                    Technique::Slide { wavy, .. } => {
                         let Some(nx) = next else { continue };
                         let nsh = &self.shapes[si][vi][ei + 1];
                         let there = x.has(nx.measure);
                         let grace = nx.graces.first().filter(|g| !g.prebend);
-                        let mut top: Option<SlideMid> = None;
+                        let mut top: Option<SlideSpan> = None;
                         let to = grace.map_or(&nx.heads, |g| &g.heads);
                         for (hi, (a, b)) in e.heads.iter().zip(to).enumerate() {
                             let (mut ya, mut yb) = (ypos(a.pos), ypos(b.pos));
@@ -175,16 +171,17 @@ impl Engraver<'_> {
                             }
                             let xb = if there { self.ex(plan, si, vi, ei + 1) - nsh.left - 0.4 } else { 0.0 };
                             let m = self.slide_line(c, plan, x, here.then(|| (right(hi), ya)), there.then_some((xb, yb)), (ya, yb), *wavy);
-                            if let Some(m) = m.filter(|m| top.is_none_or(|t| m.y < t.y)) {
+                            if let Some(m) = m.filter(|m| top.is_none_or(|t| m.middle() < t.middle())) {
                                 top = Some(m);
                             }
                         }
-                        if here {
-                            self.slide_text(c, top, text, *wavy, *scope);
-                        }
+                        self.slide_text(c, top, (e, n), (here, there), f64::INFINITY);
                     }
                     Technique::SlideIn { below, wavy, .. } if here => {
                         let d = if *below { 1.0 } else { -1.0 };
+                        if let Some(h) = e.heads.last() {
+                            self.draw_far_text(c, e.tweak(Obj::Technique(n)), t.scope(), (left - ts.slide_length * k, ypos(h.pos) + d * 1.1 * k), true);
+                        }
                         for h in &e.heads {
                             let y = ypos(h.pos);
                             self.slide_look(*wavy).draw(c, (left - ts.slide_length * k, y + d * 1.1 * k), (left, y + d * 0.15), false, false, (0.0, 1.0));
@@ -192,6 +189,10 @@ impl Engraver<'_> {
                     }
                     Technique::SlideOut { down, wavy, .. } if here => {
                         let d = if *down { 1.0 } else { -1.0 };
+                        if let Some(h) = e.heads.last() {
+                            let x = (0..e.heads.len()).map(right).fold(f64::NEG_INFINITY, f64::max) + ts.slide_length * k;
+                            self.draw_far_text(c, e.tweak(Obj::Technique(n)), t.scope(), (x, ypos(h.pos) + d * 1.1 * k), false);
+                        }
                         for (hi, h) in e.heads.iter().enumerate() {
                             let (y, xa) = (ypos(h.pos), right(hi));
                             self.slide_look(*wavy).draw(c, (xa, y + d * 0.15), (xa + ts.slide_length * k, y + d * 1.1 * k), false, false, (0.0, 1.0));
@@ -311,9 +312,9 @@ impl Engraver<'_> {
                 let from = c.boxes.len();
                 let mark = c.mark();
                 match tech {
-                    Technique::Slide { wavy, text, scope } => {
+                    Technique::Slide { wavy, .. } => {
                         let Some(nx) = next else { continue };
-                        let mut top: Option<SlideMid> = None;
+                        let mut top: Option<SlideSpan> = None;
                         let to: Vec<_> = nx.heads.iter().zip(&next_frets).collect();
                         for ((a, fa), (b, fb)) in e.heads.iter().zip(&frets).zip(to) {
                             let (mut ya, mut yb) = (fa.y, fb.y);
@@ -323,17 +324,20 @@ impl Engraver<'_> {
                             }
                             let pb = there.map(|x| (x - fb.w / 2.0 - self.tab_grace_width(nx) - 0.2, yb));
                             let m = self.slide_line(c, plan, x, here.then_some((cx + fa.w / 2.0 + 0.2, ya)), pb, (ya, yb), *wavy);
-                            if let Some(m) = m.filter(|m| top.is_none_or(|t| m.y < t.y)) {
+                            if let Some(m) = m.filter(|m| top.is_none_or(|t| m.middle() < t.middle())) {
                                 top = Some(m);
                             }
                         }
                         // Linked to a notation staff, whose slide has the text.
-                        if here && st.tab.as_ref().is_some_and(|t| t.alone) {
-                            self.slide_text(c, top.map(|m| SlideMid { y: m.y.min(-half + 0.2), ..m }), text, *wavy, *scope);
+                        if st.tab.as_ref().is_some_and(|t| t.alone) {
+                            self.slide_text(c, top, (e, n), (here, there.is_some()), -half + 0.2);
                         }
                     }
                     Technique::SlideIn { below, wavy, .. } if here => {
                         let d = if *below { 0.45 } else { -0.45 };
+                        if let Some(f) = frets.last() {
+                            self.draw_far_text(c, e.tweak(Obj::Technique(n)), tech.scope(), (cx - f.w / 2.0 - 0.2 - ts.slide_length, f.y + d), true);
+                        }
                         for f in &frets {
                             let xb = cx - f.w / 2.0 - 0.2;
                             self.slide_look(*wavy).draw(c, (xb - ts.slide_length, f.y + d), (xb, f.y - d), false, false, (0.0, 1.0));
@@ -341,6 +345,9 @@ impl Engraver<'_> {
                     }
                     Technique::SlideOut { down, wavy, .. } if here => {
                         let d = if *down { 0.45 } else { -0.45 };
+                        if let Some(f) = frets.last() {
+                            self.draw_far_text(c, e.tweak(Obj::Technique(n)), tech.scope(), (cx + f.w / 2.0 + 0.2 + ts.slide_length, f.y + d), false);
+                        }
                         for f in &frets {
                             let xa = cx + f.w / 2.0 + 0.2;
                             self.slide_look(*wavy).draw(c, (xa, f.y - d), (xa + ts.slide_length, f.y + d), false, false, (0.0, 1.0));
@@ -478,7 +485,10 @@ impl Engraver<'_> {
                 }
             }
             let color = Style::color(&ss.color);
-            c.in_color(color, |c| c.linked((si, vi, 0), Drawn::Slur(n), |c| draw_curve(c, own, x1, y1, x2, y2, sign * h, ss.midpoint_thickness, ss.endpoint_thickness)));
+            c.in_color(color, |c| c.linked((si, vi, 0), Drawn::Slur(n), |c| {
+                c.tweaked(super::texts_follow(own).as_ref(), None, |c| self.draw_slur_texts(c, plan, (si, vi), (a, b), own, Curve { a: (x1, y1), b: (x2, y2), h: sign * h }, x));
+                draw_curve(c, own, x1, y1, x2, y2, sign * h, ss.midpoint_thickness, ss.endpoint_thickness)
+            }));
         }
         if self.st.tab.slur_letters {
             self.draw_slur_letters(c, plan, si, vi, x);
@@ -672,25 +682,115 @@ impl Engraver<'_> {
         if l.role == "sul" || l.role == "barre" { self.st.text.expression_size } else { self.st.techniques.size }
     }
 
-    /// One text line of a technique from `xa` to `xb`, its text's baseline at `y`.
+    /// The element of the texts beside a text line: its own, or that of lines
+    /// for a vibrato, which has no text.
+    pub(super) fn text_line_role(l: &TextLine) -> &'static str {
+        if l.role == "vibrato" { "line" } else { l.role }
+    }
+
+    /// Whether a text of the width `w` goes behind the line, which ends at
+    /// `xb` with a hook over the last note, rather than before its end: if it
+    /// has a hook, as long as that fits in the system.
+    fn text_behind(l: &TextLine, xb: f64, w: f64, x_end: f64) -> bool {
+        l.end > l.start && !matches!(l.role, "sul" | "vibrato") && xb + TEXT_GAP + w <= x_end
+    }
+
+    /// The room of a text line with its texts, and where the line ends at the
+    /// earliest to hold them.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_technique_line(&self, c: &mut Canvas, l: &TextLine, label: String, xa: f64, xb: f64, y: f64, ends: bool) {
-        let ts = &self.st.techniques;
-        if l.role == "vibrato" {
-            let mut st = self.st.lines.clone();
-            st.wave_height = ts.vibrato_height * if l.label == "wide" { 2.0 } else { 1.0 };
-            let up = st.wave_height / 2.0;
-            Look::plain("wavy", LINE * 1.25, None, st).draw(c, (xa, y - up), (xb, y - up), false, false, (0.0, 1.0));
+    pub(super) fn text_line_room(&self, l: &TextLine, label: &str, (xa, xb): (f64, f64), starts: bool, ends: bool, x_end: f64) -> (crate::measure::Extent, f64) {
+        let size = self.text_line_size(l);
+        let mut e = Text::plain(l.role, l.scope, label, size).extent();
+        let mut x = xa + e.width;
+        let mut behind = 0.0;
+        if let Some(t) = tweak::texts(l.tweak.as_deref()) {
+            let role = Self::text_line_role(l);
+            for t in t.all() {
+                let own = Text::line(role, l.scope, t, size).extent();
+                (e.above, e.below) = (e.above.max(own.above), e.below.max(own.below));
+            }
+            let room = |t: &Option<LineText>, shown: bool| t.as_ref().filter(|_| shown).map_or(0.0, |t| self.mark_text_width(role, l.scope, t, size) + TEXT_GAP);
+            x += room(&t.before, starts);
+            let after = room(&t.after, ends);
+            if Self::text_behind(l, x.max(xb), after - TEXT_GAP, x_end) {
+                behind = after;
+            } else if after > 0.0 {
+                x += after + if l.end > l.start { 1.5 } else { 0.0 };
+            }
+        }
+        e.width = x.max(xb) + behind - xa;
+        (e, x.max(xb))
+    }
+
+    /// One text line from `xa` to `xb`, its text's baseline at `y`: the label,
+    /// the line after it, and the texts before, along and after them.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_text_line(&self, c: &mut Canvas, plan: &SystemPlan, (si, vi): (usize, usize), l: &TextLine, label: String, (xa, xb, y): (f64, f64, f64), ex: Extent, ends: bool) {
+        let size = self.text_line_size(l);
+        let v = &self.s.staves[si].voices[vi];
+        let vibrato = l.role == "vibrato";
+        let role = Self::text_line_role(l);
+        let width = |t: &LineText| self.mark_text_width(role, l.scope, t, size);
+        let none = MarkTexts::default();
+        let texts = tweak::texts(l.tweak.as_deref()).unwrap_or(&none);
+        let mut wave = self.st.lines.clone();
+        wave.wave_height = self.st.techniques.vibrato_height * if l.label == "wide" { 2.0 } else { 1.0 };
+        let ly = if vibrato { y - wave.wave_height / 2.0 } else { y - size * 0.35 };
+        let ty = if vibrato { ly + size * 0.35 } else { y };
+        let text = |c: &mut Canvas, t: &LineText, x: f64, anchor: &'static str| c.markup_in(l.scope, x, ty, &t.text, t.markup, size, anchor, "normal", role, "");
+        let mut x = xa;
+        if let Some(t) = texts.before.as_ref().filter(|_| ex.has(v.events[l.start].measure)) {
+            text(c, t, x, "start");
+            x += width(t) + TEXT_GAP;
+        }
+        if !vibrato {
+            let lw = Text::plain(l.role, l.scope, &label, size).width();
+            c.text_in(l.scope, x, y, label, size, "start", "normal", l.role);
+            x += lw + 0.4;
+        }
+        let after = texts.after.as_ref().filter(|_| ends);
+        // A technique on one note has no line.
+        let one = l.end == l.start && TECHNIQUE_LINES.contains(&l.role) && !vibrato;
+        let mut end = xb;
+        if let Some(t) = after {
+            if one {
+                text(c, t, x, "start");
+            } else if Self::text_behind(l, xb, width(t), ex.x_end) {
+                text(c, t, xb + TEXT_GAP, "start");
+            } else {
+                text(c, t, xb, "end");
+                end = xb - width(t) - TEXT_GAP;
+            }
+        }
+        let (lx, xb) = (x, end);
+        if one || xb <= lx {
             return;
         }
-        let lw = Text::plain(l.role, l.scope, &label, ts.size).width();
-        c.text_in(l.scope, xa, y, label, ts.size, "start", "normal", l.role);
-        let (lx, ly) = (xa + lw + 0.4, y - ts.size * 0.35);
-        if l.end > l.start && xb > lx {
-            c.dashed(lx, ly, xb, ly, LINE, 0.6, 0.4);
-            if ends {
-                c.line(xb, ly - 0.45, xb, ly + 0.45, LINE);
+        let along: Vec<_> = texts.places().map(|(f, t)| (f, t.clone())).collect();
+        let stretch = Stretch { si, vi, start: l.start, end: l.end, until: v.events[l.end].end(), xa, xb: xb.max(xa), x_end: ex.x_end, m_first: ex.m_first, m_last: ex.m_last };
+        let mut pieces = self.pieces_along(plan, &stretch, &along, &width);
+        settle(&mut pieces, (lx + 0.4, xb - 0.4), 2.0 * TEXT_GAP + 0.5);
+        for p in &pieces {
+            text(c, &p.text, p.x, p.anchor);
+        }
+        let bow = l.role == "sul" || l.role == "barre";
+        let t = if bow { self.ed.octave_line_thickness } else { LINE };
+        for (a, b) in line_parts(&pieces, lx, xb, TEXT_GAP) {
+            if !pieces.is_empty() && b < a + 0.3 {
+                continue;
             }
+            if vibrato {
+                Look::plain("wavy", LINE * 1.25, None, wave.clone()).draw(c, (a, ly), (b, ly), false, false, (0.0, 1.0));
+            } else if l.role == "barre" && self.st.barre.line == "solid" {
+                c.line(a, ly, b, ly, t);
+            } else {
+                c.dashed(a, ly, b, ly, t, 0.6, 0.4);
+            }
+        }
+        if ends && l.role == "barre" {
+            c.line(xb, ly, xb, ly + 0.8, t);
+        } else if ends && !bow && !vibrato {
+            c.line(xb, ly - 0.45, xb, ly + 0.45, t);
         }
     }
 
@@ -701,11 +801,10 @@ impl Engraver<'_> {
         for (vi, v) in st.voices.iter().enumerate().filter(|(_, v)| !v.cue) {
             for (n, l) in v.text_lines.iter().enumerate() {
                 let Some((xa, xb, label, ends)) = self.text_line_extent(plan, si, vi, l, x) else { continue };
-                let top = c.top_over(xa - 0.2, xb + 0.2).min(-half);
-                c.linked((si, vi, 0), Drawn::TextLine(n), |c| {
-                    let lower = Text::plain(l.role, l.scope, &label, self.st.techniques.size).extent().lower(self.st.techniques.size);
-                    c.tweaked(l.tweak.as_deref(), None, |c| self.draw_technique_line(c, l, label, xa, xb, top - 0.7 - lower, ends))
-                });
+                let size = self.st.techniques.size;
+                let (room, xb) = self.text_line_room(l, &label, (xa, xb), x.has(v.events[l.start].measure), ends, x.x_end);
+                let top = c.top_over(xa - 0.2, xa + room.width + 0.2).min(-half);
+                c.linked((si, vi, 0), Drawn::TextLine(n), |c| c.tweaked(l.tweak.as_deref(), None, |c| self.draw_text_line(c, plan, (si, vi), l, label, (xa, xb, top - 0.7 - room.lower(size)), x, ends)));
             }
         }
     }

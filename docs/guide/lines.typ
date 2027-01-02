@@ -72,15 +72,43 @@ each clear of the other.
 
 = Styles
 <styles>
-The line's body is `solid` (the default), `dashed`, `dotted`, `wavy` or
-`zigzag`:
+The line's body is `solid` (the default), `dashed`, `dotted`, `wavy`, `zigzag`,
+`double`, or `none` for its caps and texts alone:
 
 ```rastrum
 #part(violin)[
   #line(solid)[ c4 d e f ] | #line(dashed)[ c4 d e f ] | #line(dotted)[ c4 d e f ] |
-  #line(wavy)[ c4 d e f ] | #line(zigzag)[ c4 d e f ] |.
+  #line(wavy)[ c4 d e f ] | #line(zigzag)[ c4 d e f ] | #line(double)[ c4 d e f ] |.
 ]
 ```
+
+`dash-length:`, `dash-gap:` and `dot-gap:` set the dashes and dots of one line, in
+staff spaces. `dash:` gives a pattern of its own, a dash and the gap after it, as
+many pairs as you like:
+
+```rastrum
+#part(violin)[
+  #line(dashed, dash-length: 2, dash-gap: 0.5)[ c4 d e f ] | #line(dotted, dot-gap: 1)[ c4 d e f ] |
+  #line(dash: (1.5, 0.4, 0.3, 0.4))[ c4 d e f ] |.
+]
+```
+
+== A line made of a glyph
+<a-line-made-of-a-glyph>
+`glyph:` repeats a sign of the music font along the line, by its
+#link("https://w3c.github.io/smufl/latest/index.html")[SMuFL] name. The font's wiggles
+are made for this, such as `wiggleSawtooth`, `wiggleSquareWave`, `wiggleCircular`,
+`wiggleVibratoWide` and `wiggleRandom1`:
+
+```rastrum
+#part(violin)[
+  #line(glyph: "wiggleSquareWave")[ c4 d e f ] | #line(glyph: "wiggleCircular", text: "vib.")[ c4 d e f ] |
+  #line(glyph: "wiggleSawtoothWide")[ c4 d e f ] |.
+]
+```
+
+Editors list the names as you type, and a name that the font lacks is an error that
+suggests the nearest one.
 
 = Caps
 <caps>
@@ -127,6 +155,30 @@ its end text, and it breaks round its middle text:
 ]
 ```
 
+`along:` puts text anywhere on the line, as many as you like, each at a place in
+percent of its length. `before:` goes in front of the start text and `after:`
+behind the end text:
+
+```rastrum
+#part(violin)[
+  #line(dashed, before: "poco", text: "accel.", along: (40%: [*più*], 75%: "molto"), after: "al fine")[
+    c4 d e f | g a b c | d c b a
+  ] | g1 |.
+]
+```
+
+`spread:` spaces words evenly over the line, broken at their spaces, and `repeat:`
+puts one text or symbol again and again along it, about every `repeat-gap:` staff
+spaces (4 by default). `#glyph("…")` in markup is a
+#cross-link("/guide/text.typ", reference: <glyphs-of-the-music-font>)[sign of the music font]:
+
+```rastrum
+#part(violin)[
+  #line(none, spread: "cre - scen - do")[ c4 d e f | g a b c ] |
+  #line(dashed, repeat: [#glyph("stringsUpBow")], repeat-gap: 6)[ d4 c b a | g f e d ] |.
+]
+```
+
 A text in quotes is printed as written. A text in brackets is Typst markup,
 like #cross-link("/guide/text.typ")[staff text]: `text: [*poco* rit.]`. After a system break,
 the start text is repeated in parentheses where the line goes on; turn that
@@ -139,6 +191,23 @@ show rule, as other texts are:
 #show line: set text(style: "normal", weight: "bold", fill: maroon)
 #part(violin)[ #line(dashed, text: "rit.", end: arrow)[ c4 d e f ] | g1 |. ]
 ```
+
+= Line types of your own
+<line-types-of-your-own>
+A piece often uses the same line many times. Give it a name with `#let` and
+`.with(…)`, as you would a function in Typst, and use the name as you would
+`#line`, over music in brackets or from a note to `#endline`:
+
+```rastrum
+#let pressure = line.with(glyph: "wiggleSawtooth", text: "press.")
+#let to-pont = line.with(dashed, text: "ord.", end-text: "s.p.", end: arrow)
+#part(violin)[ #pressure[ c4 d e f ] | g4 #to-pont a b c | d1 #endline | #pressure(text: "più press.", color: maroon)[ c4 b a g ] |. ]
+```
+
+Options given where the line is used add to those of the type, and win over them.
+`#vline`, `#cresc` and `#dim` can have types of their own in the same way:
+`#let niente = dim.with(hairpin, after: [#n])`. Put them in a file of their own to
+#cross-link("/guide/multi-file.typ")[include] in every score.
 
 = Above or below
 <above-or-below>
@@ -185,6 +254,18 @@ chord. Its hooks bend toward the chord:
 ]
 ```
 
+`before:` puts text above the line and `after:` below it. `along:` puts text beside
+it, on the side away from the chord, at places counted from the top. The music makes
+room for it:
+
+```rastrum
+#part(piano)[
+  <c e g>2 #vline(start: hook, end: hook, along: "m.g.") <d f a>2 #vline(before: "l.h.") | <c e g>1 |.
+]
+```
+
+The line stands left of the chord's accidentals.
+
 = Set rules
 <set-rules>
 The `lines` style group holds the defaults: `#set line(…)` sets them for the
@@ -199,7 +280,7 @@ whole score, and a line's own options win over them:
   columns: 2,
   table.header([Setting], [Effect]),
   [`lines.style`],
-  [the body: `solid`, `dashed`, `dotted`, `wavy` or `zigzag`],
+  [the body: `solid`, `dashed`, `dotted`, `wavy`, `zigzag`, `double` or `none`],
   [`lines.start`, `lines.end`],
   [the caps],
   [`lines.placement`],

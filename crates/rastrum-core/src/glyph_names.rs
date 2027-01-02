@@ -89,6 +89,23 @@ pub const GLYPH_NAMES: &[&str] = &[
     // ornaments
     "ornamentTrill", "ornamentTurn", "ornamentTurnInverted", "ornamentShortTrill", "ornamentMordent",
     "wiggleTrill",
+    // lines made of glyphs, `#line(glyph: …)`
+    "wiggleTrillFast", "wiggleTrillFastest", "wiggleTrillSlow", "wiggleTrillSlowest",
+    "wiggleVibrato", "wiggleVibratoWide", "wiggleVibratoSmallFast", "wiggleVibratoSmallSlow",
+    "wiggleVibratoMediumFast", "wiggleVibratoMediumSlow", "wiggleVibratoLargeFast",
+    "wiggleVibratoLargeSlow", "wiggleGlissando", "wiggleArpeggiatoUp", "wiggleArpeggiatoDown",
+    "wiggleCircular", "wiggleCircularConstant", "wiggleCircularConstantLarge", "wiggleCircularLarge",
+    "wiggleCircularSmall", "wiggleSawtooth", "wiggleSawtoothNarrow", "wiggleSawtoothWide",
+    "wiggleSquareWave", "wiggleSquareWaveNarrow", "wiggleSquareWaveWide", "wiggleWavy",
+    "wiggleWavyNarrow", "wiggleWavyWide", "wiggleRandom1", "wiggleRandom2", "wiggleRandom3",
+    "wiggleRandom4",
+    // marks for lines and texts, `#glyph("…")`
+    "stringsBowBehindBridge", "stringsBowOnBridge", "stringsBowOnTailpiece", "stringsJeteAbove",
+    "stringsFouette", "stringsHalfHarmonic", "stringsMuteOn", "stringsMuteOff",
+    "stringsOverpressureDownBow", "stringsOverpressureUpBow", "stringsOverpressureNoDirection",
+    "stringsVibratoPulse", "stringsChangeBowDirection", "stringsScrapeCircularClockwise",
+    "stringsScrapeCircularCounterclockwise", "stringsScrapeParallelInward",
+    "stringsScrapeParallelOutward",
     // dynamics
     "dynamicPiano", "dynamicMezzo", "dynamicForte", "dynamicRinforzando", "dynamicSforzando",
     "dynamicZ", "dynamicNiente",

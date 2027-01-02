@@ -83,6 +83,13 @@ pitches you mean. Under the line they are drawn an octave lower (or higher):
 #part(flute)[ g'4 a b c #ottava(1) | d e f g | a1 #ottava(0) | c,4 d e f ]
 ```
 
+`before:`, `after:` and `along:` put text on the line, as on
+#cross-link("/guide/dynamics.typ", reference: <text-on-a-hairpin>)[a hairpin]:
+
+```rastrum
+#part(flute)[ #ottava(1, along: "sempre", after: "loco") d''4 c b a | g a b c #ottava(0) | c,1 |. ]
+```
+
 As with clefs, a written `#ottava` holds: no more lines are added in that voice after
 it, until `#ottava(auto)`. `#ottava(0)` at the start of a part keeps all its
 notes in place.

@@ -1088,7 +1088,7 @@ impl<'a> PartBuilder<'a, '_> {
         let first = self.pi == 0 && k == 0;
         let end = self.end();
         let mut dynamics: Vec<(Frac, Option<&str>, String)> = vec![];
-        let mut swells: Vec<Span<(&'static str, Option<&str>, String, bool)>> = vec![];
+        let mut swells: Vec<Span<(&'static str, Option<&str>, String, bool, Vec<String>)>> = vec![];
         let mut strokes: Vec<Span<(Vec<String>, String, bool)>> = vec![];
         let mut octaves: Vec<Span<(i32, String, bool)>> = vec![];
         let mut marks: Vec<(Frac, Option<&str>, String)> = vec![];
@@ -1103,11 +1103,14 @@ impl<'a> PartBuilder<'a, '_> {
                         Say::Dynamic(d) => dynamics.push((at, *voice, d)),
                         Say::Mark(m) => marks.push((at, *voice, m)),
                         Say::Here(m) => here.push((at, m)),
-                        Say::Swell(kind, id) => swells.push(Span { from: at, to: end, what: (kind, *voice, id, true) }),
+                        Say::Swell(kind, text, id) => swells.push(Span { from: at, to: end, what: (kind, *voice, id, true, text.into_iter().collect()) }),
                         Say::Line(args, id) => strokes.push(Span { from: at, to: end, what: (args, id, true) }),
-                        Say::SwellEnd(id) => {
+                        Say::SwellEnd(text, id) => {
                             if let Some(s) = swells.iter_mut().rev().find(|s| s.what.3 && s.what.2 == id) {
                                 (s.to, s.what.3) = (at, false);
+                                s.what.4.extend(text);
+                            } else if let Some(t) = text.as_deref().and_then(|t| t.strip_prefix("after: ")) {
+                                marks.push((at, *voice, format!("_{}{t}", if t.starts_with('[') { "#markup" } else { "" })));
                             }
                         }
                         Say::LineEnd(cap, id) => {
@@ -1137,10 +1140,17 @@ impl<'a> PartBuilder<'a, '_> {
         // Between the staves of a part that has several, or beside its one.
         let mut beside: Vec<(Frac, String)> = vec![];
         // Hairpins on notes where they start and end on notes of one voice.
-        let mut on: Vec<Vec<Span<(usize, usize, &'static str)>>> = vec![vec![]; lanes.len()];
-        let mut off: Vec<Span<&'static str>> = vec![];
+        let mut on: Vec<Vec<Span<(usize, usize, String)>>> = vec![vec![]; lanes.len()];
+        let mut off: Vec<Span<String>> = vec![];
         for s in &swells {
-            let (kind, voice, ..) = &s.what;
+            let (kind, voice, _, _, texts) = &s.what;
+            // `-<`, `#cresc`; with options a hairpin is a `#dynamic(…)[<]`.
+            let kind = match (kind.len() == 1, texts.is_empty()) {
+                (true, true) => format!("-{kind}"),
+                (false, true) => kind.to_string(),
+                (true, false) => format!("#dynamic({})[{kind}", texts.join(", ")),
+                (false, false) => format!("{kind}({})", texts.join(", ")),
+            };
             let from = Self::spot(lanes, *voice, s.from);
             let to = from.and_then(|(l, a)| {
                 let lane = &lanes[l];
@@ -1173,7 +1183,7 @@ impl<'a> PartBuilder<'a, '_> {
         }
         let start = |kind: &str, name: &Option<String>| {
             let name = name.as_ref().map(|n| format!("@{n}")).unwrap_or_default();
-            if kind.len() == 1 { format!("-{kind}{name}") } else { format!("{kind}{name}") }
+            format!("{kind}{name}{}", if kind.starts_with("#dynamic(") { "]" } else { "" })
         };
         for (l, spans) in on.iter().enumerate() {
             let named: Vec<Option<String>> = names(spans, |a, b| b.what.0 < a.what.1)
@@ -1182,7 +1192,7 @@ impl<'a> PartBuilder<'a, '_> {
                 .map(|(n, s)| n.or_else(|| (s.what.0 + 1..s.what.1).any(|i| placed[l].contains(&i)).then(|| "x".to_string())))
                 .collect();
             for (s, name) in spans.iter().zip(&named) {
-                let (a, b, kind) = s.what;
+                let (a, b, kind) = (s.what.0, s.what.1, &s.what.2);
                 lanes[l][a].marks.push(start(kind, name));
                 let ends_itself = placed[l].contains(&b) || spans.iter().zip(&named).any(|(o, n)| o.what.0 == b && n.is_none());
                 if name.is_some() || !ends_itself {
@@ -1193,7 +1203,7 @@ impl<'a> PartBuilder<'a, '_> {
         let loose: Vec<Frac> = beside.iter().map(|b| b.0).collect();
         let named: Vec<Option<String>> = names(&off, |a, b| b.from < a.to).into_iter().zip(&off).map(|(n, s)| n.or_else(|| loose.iter().any(|t| *t > s.from && *t < s.to).then(|| "x".to_string()))).collect();
         for (s, name) in off.iter().zip(&named) {
-            beside.push((s.from, start(s.what, name)));
+            beside.push((s.from, start(&s.what, name)));
             let ends_itself = loose.contains(&s.to) || off.iter().zip(&named).any(|(o, n)| o.from == s.to && n.is_none());
             if name.is_some() || !ends_itself {
                 beside.push((s.to, format!("-!{}", name.as_ref().map(|n| format!("@{n}")).unwrap_or_default())));
@@ -1208,7 +1218,7 @@ impl<'a> PartBuilder<'a, '_> {
                 Some(_) => {}
                 None if t < end => beside.push((t, m)),
                 // The pedal goes up with the last note.
-                None if m == "#pedup" => {}
+                None if m.starts_with("#pedup") => {}
                 None => self.lost.add("text after the last note", "texts after the last note"),
             }
         }

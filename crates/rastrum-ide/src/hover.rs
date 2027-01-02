@@ -49,6 +49,12 @@ pub fn hover(text: &str, offset: usize, events: &[EventInfo]) -> Option<(String,
         if let Some((c, _)) = commands::lookup(word) {
             return Some((crate::complete::command_doc(c), w.start - 1..w.end));
         }
+        if let Some(of) = syntax::preset(text, word) {
+            return Some((format!("```rastrum\n#{word}\n```\nA `#{of}` with options of its own, from `#let {word} = {of}.with(…)`.\n\n{}", crate::complete::PRESET_DOC), w.start - 1..w.end));
+        }
+        if word == "glyph" {
+            return Some((crate::complete::GLYPH_DOC.to_string(), w.start - 1..w.end));
+        }
         if crate::complete::variables(text).iter().any(|v| v == word) {
             return Some((format!("```rastrum\n#{word}\n```\nVariable: inserts the music of `#let {word} = [ … ]`."), w.start - 1..w.end));
         }
@@ -95,7 +101,8 @@ pub fn hover(text: &str, offset: usize, events: &[EventInfo]) -> Option<(String,
         }
         // A command's named argument.
         if b.get(w.end) == Some(&b':') {
-            if let Some((c, _)) = commands::lookup(&node.name) {
+            let of = syntax::preset_of(text, node).or_else(|| syntax::preset(text, &node.name)).unwrap_or(&node.name);
+            if let Some((c, _)) = commands::lookup(of) {
                 if let Some(p) = c.param(word) {
                     return Some((format!("`{}`: {}\n\n{}", p.name, p.values, p.doc), w));
                 }

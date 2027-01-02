@@ -190,9 +190,9 @@ doc = "Dynamics, slurs, articulations, tempo marks, text and lines."
 key = "dynamics"
 title = "Dynamics and pedal"
 doc = "Dynamics, hairpins, cresc. and dim. in words, and the piano's pedal."
-commands = ["p", "<", ">", "!", "cresc", "dim", "dynamics", "ped", "pedup"]
+commands = ["p", "dynamic", "<", ">", "!", "cresc", "dim", "dynamics", "ped", "pedup"]
 groups = ["dynamics", "cresc"]
-elements = ["cresc"]
+elements = ["dynamics", "cresc"]
 
 [[category.topic]]
 key = "slurs"

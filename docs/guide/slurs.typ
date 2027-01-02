@@ -87,6 +87,19 @@ option:
 #part(piano)[ <c e #tie(dashed) g~>2 <e g> | <c e #tie(dashed) g>2 #tie(color: red) <c e g> |. ]
 ```
 
+= Text on a slur
+<text-on-a-slur>
+`#slur` takes text where it starts (`before:`), where it ends (`after:`) and
+anywhere along it (`along:`, with places in percent of its length). The texts go
+outside the curve:
+
+```rastrum
+#part(violin)[
+  #slur(along: "sul tasto")[ c'4 d e f ] | #slur(before: "flaut.", after: "ord.")[ g f e d | c b a g ] |
+  #slur(along: (25%: "poco", 75%: [*più*]))[ c4 d e f | g1 ] |.
+]
+```
+
 = Style settings
 <style-settings>
 The `slurs` group sets slur and tie shape: thickness at the middle and ends,

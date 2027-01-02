@@ -203,7 +203,8 @@ starts where its text ends, whatever the markup makes of them:
 A dynamic inside markup, as in #emph[sub.] #strong[p] or #emph[poco a poco] … #strong[f], is
 written like a Typst variable: `#p`, `#mf`, `#sfz`. It is drawn with the same
 music-font glyphs as the dynamics under the staff, at the same size, sitting
-on the text's baseline. Any dynamic Rastrum knows works (`#pp`, `#fp`,
+on the text's baseline. Text beside a dynamic under the staff has
+#cross-link("/guide/dynamics.typ", reference: <text-beside-a-dynamic>)[a shorthand], `c4-"sub."p`. Any dynamic Rastrum knows works (`#pp`, `#fp`,
 `#sfzp`, `#n`, …); `\#p` is a literal `#p`.
 
 ```rastrum
@@ -226,6 +227,44 @@ Note signs and accidentals are enlarged to sit well beside the text (see
 #cross-link("/layout/text.typ", reference: <bundled-fonts>)[Text and fonts]). With the stock `typst`
 binary, install Noto Music for the same result. A
 dynamic in text (`#p`, above) is drawn in the music font, not Noto Music.
+
+= Glyphs of the music font
+<glyphs-of-the-music-font>
+`#glyph("…")` in markup is a sign of Rastrum's music font, by its
+#link("https://w3c.github.io/smufl/latest/index.html")[SMuFL] name, at the size it has on
+a staff. `scale:` makes it larger or smaller:
+
+```rastrum
+#part(violin)[
+  c'4^#markup[#glyph("stringsMuteOn") con sord.] d e f |
+  g2^#markup[#glyph("stringsOverpressureDownBow", scale: 120%)] a_#markup[#glyph("metNoteQuarterUp", scale: 60%) come prima] |.
+]
+```
+
+It works in every text that takes markup: staff and system text, text beside
+dynamics and #cross-link("/guide/lines.typ")[along lines]. The font has the signs that
+Rastrum engraves and some more. These are useful in text:
+
+#table(
+  columns: 2,
+  table.header([Signs], [Names]),
+  [bowing],
+  [`stringsUpBow`, `stringsDownBow`, `stringsChangeBowDirection`, `stringsOverpressureUpBow`, `stringsOverpressureDownBow`, `stringsOverpressureNoDirection`],
+  [bow on the instrument],
+  [`stringsBowBehindBridge`, `stringsBowOnBridge`, `stringsBowOnTailpiece`, `stringsScrapeParallelInward`, `stringsScrapeParallelOutward`, `stringsScrapeCircularClockwise`, `stringsScrapeCircularCounterclockwise`],
+  [strings],
+  [`stringsMuteOn`, `stringsMuteOff`, `stringsHarmonic`, `stringsHalfHarmonic`, `stringsThumbPosition`, `stringsJeteAbove`, `stringsFouette`, `stringsVibratoPulse`, `pluckedSnapPizzicatoAbove`],
+  [brass and accordion],
+  [`brassMuteClosed`, `brassMuteOpen`, `accdnPull`, `accdnPush`],
+  [pedals],
+  [`keyboardPedalPed`, `keyboardPedalUp`, `keyboardPedalHeel1`, `keyboardPedalToe1`],
+  [notes],
+  [`metNoteWhole`, `metNoteHalfUp`, `metNoteQuarterUp`, `metNote8thUp`, `metNote16thUp`, `metAugmentationDot`],
+  [others],
+  [`segno`, `coda`, `fermataAbove`, `caesura`, `breathMarkComma`, `arrowBlackUp`, `arrowBlackDown`],
+)
+
+Editors complete the names of all of them.
 
 = Restyling all text
 <restyling-all-text>

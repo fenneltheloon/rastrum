@@ -83,6 +83,9 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
         return typst_language(text, &f, offset);
     }
     if syntax::in_trivia(text, offset) {
+        if let Some(g) = glyph_names(text, offset) {
+            return g;
+        }
         return include_paths(text, offset);
     }
     let b = text.as_bytes();
@@ -143,6 +146,13 @@ pub fn complete(text: &str, offset: usize) -> Vec<Completion> {
     if before == b'!' && cx.in_music() && ws >= 3 && b[ws - 2] == b'-' && !b[ws - 3].is_ascii_whitespace() {
         return dynamics(word).into_iter().filter(|c| commands::DYNAMICS.contains(&c.label.as_str())).collect();
     }
+    // `#dynamic(dashed)[` …: what has the options.
+    if cx.enclosing.last().is_some_and(|n| n == "dynamic") {
+        return dynamics(word).into_iter().filter(|c| commands::DYNAMICS.contains(&c.label.as_str()) || matches!(c.label.as_str(), "<" | ">")).collect();
+    }
+    if let Some(p) = presets(lead, word.clone()) {
+        return p;
+    }
     if !cx.in_music() && !word.is_empty() {
         let mut out = templates(word.clone());
         out.push(typst_block(word));
@@ -182,7 +192,20 @@ fn ends_with_rule(lead: &str, kw: &str) -> bool {
 fn commands_at(text: &str, cx: &syntax::Context, replace: Range<usize>) -> Vec<Completion> {
     let music = cx.in_music();
     // The file's own variables are there to be used.
-    let mut out: Vec<Completion> = variables(text).into_iter().map(|v| Completion::new(format!("#{v}"), CompletionKind::Variable, replace.clone()).detail("variable").insert(format!("#{v}"))).collect();
+    let mut out: Vec<Completion> = variables(text)
+        .into_iter()
+        .map(|v| {
+            let c = Completion::new(format!("#{v}"), CompletionKind::Variable, replace.clone()).insert(format!("#{v}"));
+            match syntax::preset(text, &v) {
+                Some(of) => c.detail(format!("a `#{of}` with options of its own")),
+                None => c.detail("variable"),
+            }
+        })
+        .collect();
+    // In a text, a glyph of the music font.
+    if cx.enclosing.last().and_then(|n| commands::lookup(n)).is_some_and(|(c, _)| c.body == Body::Text && c.name() != "dynamic") {
+        out.push(Completion::new("#glyph", CompletionKind::Command, replace.clone()).detail("a glyph of the music font").doc(GLYPH_DOC).snippet("#glyph(\"$0\")"));
+    }
     // Dynamics are mostly attached with `-`, and other names of a command
     // only matter to who types them: both come after the commands.
     let (mut dynamics, mut aliases) = (vec![], vec![]);
@@ -452,7 +475,9 @@ fn arguments(text: &str, node: &Node, offset: usize, word: Range<usize>) -> Vec<
             None => setting_names(element, word),
         };
     }
-    let Some((c, _)) = commands::lookup(&node.name) else { return vec![] };
+    // The options of `line` in `line.with(…)`, and in `#pressure(…)` after it.
+    let of = syntax::preset_of(text, node).or_else(|| syntax::preset(text, &node.name)).unwrap_or(&node.name);
+    let Some((c, _)) = commands::lookup(of) else { return vec![] };
     if let Some(n) = named {
         return match c.param(n) {
             Some(_) if c.names[0] == "tuning" && n == "preset" => tunings(text, offset, word),
@@ -607,7 +632,7 @@ fn values(spec: &str, replace: Range<usize>) -> Vec<Completion> {
     spec.split('|')
         .map(str::trim)
         // Kinds of values rather than values.
-        .filter(|v| !matches!(*v, "number" | "percent" | "angle" | "color" | "text"))
+        .filter(|v| !matches!(*v, "number" | "percent" | "angle" | "color" | "text" | "string" | "markup"))
         .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '"' | '.')))
         .map(|v| Completion::new(v, CompletionKind::Value, replace.clone()))
         .collect()
@@ -786,6 +811,27 @@ fn include_paths(_text: &str, _offset: usize) -> Vec<Completion> {
     vec![]
 }
 
+/// The glyphs of the music font, in the quotes of `#glyph("…")` and
+/// `glyph: "…"`.
+fn glyph_names(text: &str, offset: usize) -> Option<Vec<Completion>> {
+    let start = offset - text[..offset].bytes().rev().take_while(u8::is_ascii_alphanumeric).count();
+    let lead = text[..start].strip_suffix('"')?.trim_end();
+    let option = lead.strip_suffix(':').is_some_and(|l| l.trim_end().ends_with("glyph"));
+    (option || lead.ends_with("#glyph(")).then(|| rastrum_core::glyphs::GLYPH_NAMES.iter().map(|g| Completion::new(*g, CompletionKind::Value, start..offset).detail("glyph of the music font")).collect())
+}
+
+/// What `#let name = ` can give options of its own.
+fn presets(lead: &str, replace: Range<usize>) -> Option<Vec<Completion>> {
+    let name = lead.trim_start().strip_prefix("#let ")?.strip_suffix('=')?.trim();
+    let named = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'));
+    let of = |c: &&str| Completion::new(format!("{c}.with"), CompletionKind::Command, replace.clone()).detail(format!("a `#{c}` with options of its own")).doc(PRESET_DOC).snippet(format!("{c}.with($0)")).filter_as(c);
+    named.then(|| rastrum_core::parser::PRESET_COMMANDS.iter().map(of).collect())
+}
+
+pub(crate) const PRESET_DOC: &str = "A line type of your own: the command with the options given here, which each use can add to or change, as with a function in Typst.\n\n```rastrum\n#let pressure = line.with(zigzag, text: \"press.\")\n#part(violin)[ #pressure[ c4 d e f ] #pressure(text: \"more\")[ g4 a b c ] ]\n```";
+
+pub(crate) const GLYPH_DOC: &str = "`#glyph(\"stringsMuteOn\", scale: 100%)`\n\nA glyph of the music font in a text, by its SMuFL name, at the size it has on a staff: `c4^#markup[#glyph(\"stringsMuteOn\") con sord.]`.";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -908,7 +954,11 @@ mod tests {
         assert_eq!(labels("#part(p)[ c4 #prall(|) ]"), [&["upper:", "placement:"][..], &common].concat());
         assert_eq!(labels("#part(p)[ #note(|)[c4] ]"), [&["stem:"][..], &common].concat());
         assert_eq!(labels("#part(p)[ #flag(|)[c8] ]"), common);
-        assert_eq!(labels("#part(p)[ c4 #p(dx: 1.2, |) ]"), [&["placement:", "parentheses:"][..], &common[1..]].concat());
+        assert_eq!(labels("#part(p)[ c4 #ped(dx: 1.2, |) ]"), [&["before:", "after:", "along:"][..], &common[1..]].concat());
+        // A dynamic has them in its long form.
+        assert!(labels("#part(p)[ c4 #dynamic(|)[p] ]").contains(&"before:".into()));
+        assert_eq!(labels("#part(p)[ c4 #dynamic(dashed)[|] ]")[..3], ["p", "f", "mf"]);
+        assert!(labels("#part(p)[ c4 #dynamic(dashed)[|] ]").contains(&"<".into()));
         assert!(labels("#part(p)[ c4 #fermata(|) ]").starts_with(&["normal".into(), "short".into()]));
         assert_eq!(labels("#part(p)[ c4 #prall(hide: |) ]"), ["true", "false"]);
         assert_eq!(labels("#part(p)[ c4 #prall(origin: |) ]"), ["center", "left", "right", "top", "bottom"]);
@@ -917,6 +967,22 @@ mod tests {
         // A mark is inserted as it is mostly written.
         let snippet = |n: &str| command_snippet(commands::lookup(n).unwrap().0, n);
         assert_eq!([snippet("fermata"), snippet("note"), snippet("slur"), snippet("lyric")], ["#fermata", "#note($1)[$0]", "#slur[ $0 ]", "#lyric($1)[$0]"]);
+    }
+
+    /// Line types of one's own, and the glyphs they may be made of.
+    #[test]
+    fn presets_and_glyphs() {
+        assert_eq!(labels_at("#let pressure = |"), ["line.with", "vline.with", "cresc.with", "dim.with"]);
+        assert!(labels_at("#let pressure = line.with(|)\n").contains(&"zigzag".to_string()));
+        assert!(labels_at("#let pressure = line.with(end: |)\n").contains(&"arrow".to_string()));
+        let used = "#let pressure = line.with(zigzag)\n#part(p)[ c4 #pressure(|) d ]";
+        assert!(labels_at(used).contains(&"repeat:".to_string()));
+        assert!(labels_at("#let pressure = line.with(zigzag)\n#part(p)[ c4 #pre| ]").contains(&"#pressure".to_string()));
+        for at in ["#part(p)[ #line(glyph: \"wig|\")[ c4 ] ]", "#part(p)[ c4^#markup[#glyph(\"|\")] ]"] {
+            assert!(labels_at(at).contains(&"wiggleSawtooth".to_string()), "{at}");
+        }
+        assert!(labels_at("#part(p)[ c4^#markup[#|] ]").contains(&"#glyph".to_string()));
+        assert!(!labels_at("#part(p)[ c4 #| ]").contains(&"#glyph".to_string()));
     }
 
     #[test]

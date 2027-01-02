@@ -138,6 +138,10 @@
           "named": true
         },
         {
+          "type": "markup",
+          "named": true
+        },
+        {
           "type": "note",
           "named": true
         },
@@ -183,6 +187,10 @@
         },
         {
           "type": "tie",
+          "named": true
+        },
+        {
+          "type": "touching",
           "named": true
         },
         {
@@ -249,6 +257,10 @@
           "named": true
         },
         {
+          "type": "markup",
+          "named": true
+        },
+        {
           "type": "note",
           "named": true
         },
@@ -294,6 +306,10 @@
         },
         {
           "type": "tie",
+          "named": true
+        },
+        {
+          "type": "touching",
           "named": true
         },
         {
@@ -348,6 +364,10 @@
           "named": true
         },
         {
+          "type": "hairpin",
+          "named": true
+        },
+        {
           "type": "include",
           "named": true
         },
@@ -357,6 +377,10 @@
         },
         {
           "type": "let_binding",
+          "named": true
+        },
+        {
+          "type": "markup",
           "named": true
         },
         {
@@ -405,6 +429,10 @@
         },
         {
           "type": "tie",
+          "named": true
+        },
+        {
+          "type": "touching",
           "named": true
         },
         {
@@ -631,6 +659,10 @@
           "named": true
         },
         {
+          "type": "markup",
+          "named": true
+        },
+        {
           "type": "note",
           "named": true
         },
@@ -676,6 +708,10 @@
         },
         {
           "type": "tie",
+          "named": true
+        },
+        {
+          "type": "touching",
           "named": true
         },
         {
@@ -765,6 +801,10 @@
           "named": true
         },
         {
+          "type": "markup",
+          "named": true
+        },
+        {
           "type": "note",
           "named": true
         },
@@ -821,6 +861,10 @@
           "named": true
         },
         {
+          "type": "touching",
+          "named": true
+        },
+        {
           "type": "tuple",
           "named": true
         },
@@ -872,9 +916,132 @@
           {
             "type": "block",
             "named": true
+          },
+          {
+            "type": "preset",
+            "named": true
           }
         ]
       }
+    }
+  },
+  {
+    "type": "markup",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "attachment",
+          "named": true
+        },
+        {
+          "type": "bare_duration",
+          "named": true
+        },
+        {
+          "type": "barline",
+          "named": true
+        },
+        {
+          "type": "beam",
+          "named": true
+        },
+        {
+          "type": "chord",
+          "named": true
+        },
+        {
+          "type": "chord_symbol",
+          "named": true
+        },
+        {
+          "type": "command",
+          "named": true
+        },
+        {
+          "type": "figures",
+          "named": true
+        },
+        {
+          "type": "include",
+          "named": true
+        },
+        {
+          "type": "label",
+          "named": true
+        },
+        {
+          "type": "let_binding",
+          "named": true
+        },
+        {
+          "type": "markup",
+          "named": true
+        },
+        {
+          "type": "note",
+          "named": true
+        },
+        {
+          "type": "number",
+          "named": true
+        },
+        {
+          "type": "numeral",
+          "named": true
+        },
+        {
+          "type": "punctuation",
+          "named": true
+        },
+        {
+          "type": "rest",
+          "named": true
+        },
+        {
+          "type": "set_rule",
+          "named": true
+        },
+        {
+          "type": "show_rule",
+          "named": true
+        },
+        {
+          "type": "slash",
+          "named": true
+        },
+        {
+          "type": "slur",
+          "named": true
+        },
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "tab_note",
+          "named": true
+        },
+        {
+          "type": "tie",
+          "named": true
+        },
+        {
+          "type": "touching",
+          "named": true
+        },
+        {
+          "type": "typst_block",
+          "named": true
+        },
+        {
+          "type": "word",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -943,6 +1110,42 @@
     "type": "numeral",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "preset",
+    "named": true,
+    "fields": {
+      "arguments": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "arguments",
+            "named": true
+          }
+        ]
+      },
+      "method": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "with",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "word",
+            "named": true
+          }
+        ]
+      }
+    }
   },
   {
     "type": "set_rule",
@@ -1070,6 +1273,10 @@
           "named": true
         },
         {
+          "type": "markup",
+          "named": true
+        },
+        {
           "type": "note",
           "named": true
         },
@@ -1118,6 +1325,10 @@
           "named": true
         },
         {
+          "type": "touching",
+          "named": true
+        },
+        {
           "type": "typst_block",
           "named": true
         },
@@ -1138,6 +1349,33 @@
       "types": [
         {
           "type": "escape",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "touching",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "dynamic",
+          "named": true
+        },
+        {
+          "type": "hairpin",
+          "named": true
+        },
+        {
+          "type": "markup",
+          "named": true
+        },
+        {
+          "type": "string",
           "named": true
         }
       ]
@@ -1255,6 +1493,10 @@
   },
   {
     "type": "\"",
+    "named": false
+  },
+  {
+    "type": "#[",
     "named": false
   },
   {
@@ -1433,6 +1675,10 @@
   },
   {
     "type": "where",
+    "named": true
+  },
+  {
+    "type": "with",
     "named": true
   },
   {

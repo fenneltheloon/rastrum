@@ -52,6 +52,7 @@ impl Host {
         }
         match kind {
             TypstKind::Text | TypstKind::Block if DYNAMICS.contains(&name) => true,
+            TypstKind::Text if name == "glyph" => true,
             // (Few scores have markup that uses the document's names, and more
             // have a name misspelt.)
             TypstKind::Text | TypstKind::Block | TypstKind::Argument => self.scope.as_ref().is_some_and(|s| s.contains(name)),
