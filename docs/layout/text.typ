@@ -76,6 +76,10 @@ machine:
   [tablature fret numbers (`text.tab-font`)],
   [Noto Music],
   [music symbols in text (♩ ♪ ♭ ♮ ♯, 𝄞, …)],
+  [DejaVu Sans Mono],
+  [code in markup (text between backticks), as in Typst],
+  [New Computer Modern Math],
+  [equations in markup (`#markup[$x^2$]`), as in Typst],
 )
 
 Noto Music is the fallback for the music symbols of Unicode, which Noto Serif
@@ -99,11 +103,28 @@ Noto Serif and Noto Sans are variable fonts, upright and italic: every weight fr
 to 900 and every width from 62.5% to 100% is there (see
 #link(<variable-fonts>)[variable fonts]).
 
-The Noto fonts cover the Latin, Greek and Cyrillic scripts. For other scripts
-(Chinese, Japanese, Korean, Arabic, Hebrew, Devanagari, …), choose your
-languages in the #cross-link("/getting-started/installation.typ", reference: <fonts-the-installer-downloads>)[installer],
-which downloads the Noto font for each, or install any other font on your system or in a font path:
-Typst falls back to it for the characters the bundled fonts lack.
+== Other languages
+<other-languages>
+The bundled Noto fonts cover the Latin, Greek and Cyrillic scripts. For other scripts
+(Chinese, Japanese, Korean, Arabic, Hebrew, Devanagari, …), download the Noto font of your
+language:
+
+```sh
+rastrum fonts                    # list the languages and music fonts
+rastrum fonts install ja he      # Japanese and Hebrew
+```
+
+Rastrum then uses it by itself for the characters the bundled fonts lack. Any other font on
+your system or in a font path does as well. The
+#cross-link("/getting-started/installation.typ", reference: <fonts-the-installer-downloads>)[installer]
+offers the same fonts, and lists them.
+
+Characters that no font has are drawn as boxes, and a warning names the font to install:
+
+```text
+warning: no font has the characters `日本語`: they are drawn as boxes
+  = help: install one for the language: `rastrum fonts install` with `zh-hans` (Chinese (Simplified)), `zh-hant` (Chinese (Traditional)), `ja` (Japanese)
+```
 
 When you use the Typst package with the standard `typst` binary, the fonts
 come from Typst: install the Noto fonts, Noto Music included (or set others), and pass
@@ -174,7 +195,7 @@ Variable fonts in the font paths and on the system work the same way.
 Any #link("https://www.smufl.org")[SMuFL] font can draw the music: Bravura (built in),
 Leland, Petaluma, Finale Maestro, Sebastian and others. The
 #cross-link("/getting-started/installation.typ", reference: <fonts-the-installer-downloads>)[installer]
-downloads them with their metadata. Name the font with
+and `rastrum fonts install` (`rastrum fonts install leland`) download them with their metadata. Name the font with
 `#set music(font: …)` or `--music-font`:
 
 #example(render: false, ```rastrum

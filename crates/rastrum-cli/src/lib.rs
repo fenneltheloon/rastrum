@@ -18,6 +18,9 @@ mod clock;
 mod doc;
 mod external;
 mod fonts;
+// (What a missing character needs is asked only of rastrum's own Typst.)
+#[cfg_attr(not(feature = "embed-typst"), allow(dead_code))]
+mod font_catalog;
 mod import;
 #[cfg(not(target_family = "wasm"))]
 mod lsp;
@@ -118,6 +121,8 @@ struct Args {
     jump: Option<String>,
     /// `versions`: what to do.
     versions: versions::Action,
+    /// `fonts install`: what to install; otherwise list them.
+    install_fonts: Option<Vec<String>>,
     /// `--typst <PATH>`: typeset with this installed Typst.
     typst: Option<PathBuf>,
 }
@@ -233,6 +238,7 @@ fn run_command(args: &Args) -> Result<(), String> {
         "parts" => parts(args),
         "layouts" => layouts::list(args),
         "versions" => versions::command(&args.versions),
+        "fonts" => fonts::command(args.install_fonts.as_deref()),
         "build" => build(args),
         "check" => check(args),
         "migrate" => migrate::command(args),

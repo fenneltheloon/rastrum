@@ -3,7 +3,7 @@
 //!
 //! Text fonts come from, in order: the font paths (`--font-path`, `[fonts]
 //! paths` in rastrum.toml, `RASTRUM_FONT_PATHS`), the fonts embedded in the
-//! binary (Bravura's companions: the Noto fonts), and the system's fonts
+//! binary (the Noto fonts, and Typst's for code and equations), and the system's fonts
 //! (unless `--ignore-system-fonts`). Typst picks among them by family name
 //! (`#set text(font: "EB Garamond")`).
 //!
@@ -128,6 +128,89 @@ pub fn smufl_dirs() -> Vec<PathBuf> {
         v.extend(dirs.split(':').filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join("SMuFL/Fonts")));
     }
     v
+}
+
+/// The user's font folder, which the system searches, as the installer has it.
+fn user_font_dir() -> Option<PathBuf> {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if cfg!(target_os = "windows") {
+        env("LOCALAPPDATA").map(|d| d.join("Microsoft").join("Windows").join("Fonts"))
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library/Fonts"))
+    } else {
+        env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share"))).map(|d| d.join("fonts/rastrum"))
+    }
+}
+
+/// `rastrum fonts`: list the fonts there are to download, or install some.
+pub fn command(install: Option<&[String]>) -> Result<(), String> {
+    use crate::font_catalog::{self as catalog, Pack};
+    let fonts = user_font_dir().ok_or("cannot find your font folder: HOME is not set")?;
+    let smufl = smufl_dirs().into_iter().next().ok_or("cannot find your folder for SMuFL metadata")?;
+    let Some(names) = install else {
+        let state = |p: &'static Pack| if p.downloads(&fonts, &smufl).iter().all(|d| d.file.is_at(&d.dst)) { "installed".into() } else { catalog::megabytes(p.size()) };
+        println!("Languages:");
+        for b in &catalog::BUILT_IN_TEXT {
+            println!("  {:<16} {:<24} {:<30} {:>9}", "", b.covers, b.family, "built in");
+        }
+        for l in catalog::LANGUAGES {
+            println!("  {:<16} {:<24} {:<30} {:>9}", l.key, l.name, l.font.family, state(l.font));
+        }
+        println!("\nMusic fonts:");
+        for b in &catalog::BUILT_IN_MUSIC {
+            println!("  {:<16} {:<24} {} (built in)", "", b.covers, b.family);
+        }
+        for m in catalog::MUSIC_FONTS {
+            println!("  {:<16} {:<24} {} ({})", m.key, m.name, m.summary, state(&m.pack));
+        }
+        println!("\nInstall them by the name in the first column: rastrum fonts install ja leland");
+        return Ok(());
+    };
+    let (languages, music) = catalog::parse_any(names)?;
+    let packs = catalog::language_packs(&languages);
+    for pack in packs.iter().copied().chain(music.iter().map(|m| &m.pack)) {
+        let files = pack.downloads(&fonts, &smufl);
+        if files.iter().any(|d| !d.file.is_at(&d.dst)) {
+            eprintln!("downloading {} ({})", pack.family, catalog::megabytes(pack.size()));
+        }
+        let mut new = false;
+        for d in &files {
+            new |= d.install(&crate::versions::download)?;
+        }
+        eprintln!("{} {}", pack.family, if new { format!("is in {}", fonts.display()) } else { "was already installed".into() });
+    }
+    for (title, lines) in catalog::advice(&packs, &music) {
+        eprintln!("\n{title}\n{}", lines.join("\n"));
+    }
+    Ok(())
+}
+
+/// What to say of characters that no font has, which are drawn as boxes.
+#[cfg(feature = "embed-typst")]
+pub fn missing_characters(chars: &str) -> Option<rastrum_core::Diagnostic> {
+    if chars.is_empty() {
+        return None;
+    }
+    let need = crate::font_catalog::languages_for(chars);
+    let shown: String = chars.chars().take(12).collect();
+    let more = if chars.chars().count() > 12 { "…" } else { "" };
+    let mut d = rastrum_core::Diagnostic::unlocated(rastrum_core::Severity::Warning, format!("no font has the characters `{shown}{more}`: they are drawn as boxes"));
+    if config().ignore_system {
+        d.help("the system's fonts are left out (`--ignore-system-fonts`): give a font that has them with `--font-path`");
+        return Some(d);
+    }
+    if !need.languages.is_empty() {
+        let keys: Vec<&str> = need.languages.iter().map(|l| l.key).collect();
+        d.help(format!("install one: `rastrum fonts install {}`", keys.join(" ")));
+    }
+    if !need.han.is_empty() {
+        let each: Vec<String> = need.han.iter().map(|l| format!("`{}` ({})", l.key, l.name)).collect();
+        d.help(format!("install one for the language: `rastrum fonts install` with {}", each.join(", ")));
+    }
+    if !need.unknown.is_empty() {
+        d.help(format!("install a font that has `{}`, or give one with `--font-path`", need.unknown.chars().take(12).collect::<String>()));
+    }
+    Some(d)
 }
 
 /// True if a music font setting is a file's path rather than a family name.
@@ -280,6 +363,16 @@ mod tests {
         let none = COUNT.get(|| config().paths.len());
         configure_project(FontConfig { paths: vec![assets], ignore_system: true });
         assert_eq!(*COUNT.get(|| config().paths.len()), none + 1);
+    }
+
+    #[cfg(feature = "embed-typst")]
+    #[test]
+    fn a_missing_font_is_named() {
+        let help = |chars| missing_characters(chars).unwrap().help;
+        assert!(missing_characters("").is_none());
+        assert_eq!(help("しשل"), ["install one: `rastrum fonts install ja he ar`"]);
+        assert!(help("月")[0].contains("`zh-hant` (Chinese (Traditional))"));
+        assert!(help("🎻")[0].contains("🎻"));
     }
 
     #[test]

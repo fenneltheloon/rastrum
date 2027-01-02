@@ -180,4 +180,4 @@ Found a bug or missing something? See the [open issues](https://github.com/fenne
 
 ## License
 
-Rastrum is licensed under [Apache-2.0](LICENSE). The bundled Bravura and Noto fonts are under the SIL Open Font License.
+Rastrum is licensed under [Apache-2.0](LICENSE). The bundled Bravura and Noto fonts are under the SIL Open Font License; DejaVu Sans Mono and New Computer Modern Math, for code and equations, are under the licenses of DejaVu and GUST.
