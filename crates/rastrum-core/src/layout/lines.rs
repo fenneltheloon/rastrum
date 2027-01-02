@@ -515,12 +515,12 @@ impl Engraver<'_> {
     /// the `dynamics` group's.
     fn cresc_color(&self, spec: &CrescSpec) -> Option<String> {
         let own = spec.color.as_deref().and_then(Style::color);
-        // `#<(…)` takes its defaults from the hairpins, `#cresc` from `cresc`.
+        // `#dynamic(…)[<]` takes its defaults from the hairpins, `#cresc` from `cresc`.
         let group = if spec.word.is_empty() { None } else { Style::color(&self.st.cresc.color) };
         own.or(group).or_else(|| Style::color(&self.st.dynamics.color))
     }
 
-    /// A hairpin of `#cresc(hairpin)`, `#dim(hairpin)` or `#<(…)`: dashed or
+    /// A hairpin of `#cresc(hairpin)`, `#dim(hairpin)` or `#dynamic(…)[<]`: dashed or
     /// dotted, in parentheses, coloured. `x` is its left end, right end and
     /// middle height; `open` its half openings at either end. It is broken
     /// round `texts`, at the same angle either side of them (Gould, p. 107).

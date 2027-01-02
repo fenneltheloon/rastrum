@@ -652,7 +652,7 @@ pub struct Hairpin {
     pub cresc: bool,
     /// Where it starts in the source (`-<`, `#cresc`).
     pub span: Span,
-    /// How it looks, for `#cresc(…)` and `#dim(…)` (and `#<(…)` with
+    /// How it looks, for `#cresc(…)` and `#dim(…)` (and `#dynamic(…)[<]` with
     /// options); `None`: a plain hairpin, `-<`.
     pub look: Option<Box<ast::CrescSpec>>,
     /// The options every object takes.
@@ -3527,7 +3527,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 Item::Cmd { cmd, span } => self.command(cmd.clone(), *span, tweak),
                 // Attached to what comes next: the next spacer, or the line's end.
-                Item::Unattached { cmd, span } => self.pending_cmds.push((cmd.clone(), *span, None)),
+                Item::Unattached { cmd, span } => self.pending_cmds.push((cmd.clone(), *span, tweak)),
                 Item::Only { parts, items, .. } => {
                     if *parts == self.cx.part_score {
                         self.run(items);

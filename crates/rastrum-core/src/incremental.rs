@@ -421,9 +421,9 @@ mod tests {
     /// The same with texts beside and along the spanners.
     const TEXTS: &str = r##"#part(violin)[
   #line(dashed@)[ c'4 d e f | g a b c | d c b a | g f e d | c1 ] | #vibrato(wide@)[ c4 d e f | g a b c | d1 | c ] |
-  c4-p #<(dashed@) d e f | g a b c | d1 | c1 | c-f | c4 #cresc(solid@) d e f | g a b c | d1 | c1 | c-f |
+  c4-p #dynamic(dashed@)[<] d e f | g a b c | d1 | c1 | c-f | c4 #cresc(solid@) d e f | g a b c | d1 | c1 | c-f |
   #sul(g@)[ c,4 d e f | g a b c | c1 | c ] | #ottava(1@) c'4 d e f | g a b c | c1 | c | #ottava(0) c,1 | c-! |
-  c4 #>(text-position: inline@) d e f | g a b c | d1 | c1 | c | #pp(before: "più", after: "dolce") c |.
+  c4 #dynamic(text-position: inline@)[>] d e f | g a b c | d1 | c1 | c | #dynamic(before: "più", after: "dolce")[pp] c |.
 ]
 #part(guitar)[ #palm-mute(hide: false@)[ e8 e e e e e e e | e e e e e e e e | e1 | e | e | e ] | e1 |. ]
 "##;

@@ -704,7 +704,7 @@ pub enum Command {
     HairpinCresc(Option<String>),
     HairpinDim(Option<String>),
     HairpinEnd(Option<String>),
-    /// `#cresc(…)`, `#dim(…)`, and `#<(…)`, `#>(…)` with options: a
+    /// `#cresc(…)`, `#dim(…)`, and `#dynamic(…)[<]`, `#dynamic(…)[>]` with options: a
     /// crescendo or diminuendo with its look. It starts and ends as a
     /// hairpin does (by name, at a dynamic or `!`).
     Cresc { cresc: bool, id: Option<String>, spec: Box<CrescSpec> },
@@ -851,7 +851,7 @@ pub struct LineSpec {
 }
 
 /// How a crescendo or diminuendo written `#cresc(…)` or `#dim(…)` (or
-/// `#<(…)`, `#>(…)`) looks. `None` falls back to the `cresc` style group.
+/// `#dynamic(…)[<]`, `#dynamic(…)[>]`) looks. `None` falls back to the `cresc` style group.
 #[derive(Clone, Debug, Default, PartialEq, Hash)]
 pub struct CrescSpec {
     /// `text` (*cresc. - - -*) or `hairpin`.

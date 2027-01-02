@@ -2161,7 +2161,7 @@ impl<'l> Parser<'l> {
                 return;
             }
         }
-        if self.bare_dynamic(items, start) {
+        if self.texted_dynamic(items, start) || self.bare_dynamic(items, start) {
             return;
         }
         // In a `#chords` line (or a variable it may use), a chord symbol needs
@@ -2504,6 +2504,199 @@ impl<'l> Parser<'l> {
             items.push(self.cmd(if cresc { Command::HairpinCresc(id) } else { Command::HairpinDim(id) }, start));
         }
         self.cmd_end = self.pos;
+    }
+
+    /// The length of a text that touches a dynamic, `"più"` or `#[*più*]`, at
+    /// the start of `r`.
+    fn touching_text(r: &str) -> Option<usize> {
+        let (mut depth, markup) = match r {
+            _ if r.starts_with('"') => (0, false),
+            _ if r.starts_with("#[") => (1, true),
+            _ => return None,
+        };
+        let skip = 1 + markup as usize;
+        let mut chars = r[skip..].char_indices();
+        while let Some((i, c)) = chars.next() {
+            match c {
+                '\\' => {
+                    chars.next();
+                }
+                '"' if !markup => return Some(skip + i + 1),
+                '[' if markup => depth += 1,
+                ']' if markup => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(skip + i + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// The text at a [`Parser::touching_text`].
+    fn read_touching_text(&mut self) -> Option<LineText> {
+        let n = Self::touching_text(self.rest())?;
+        let start = self.pos;
+        let t = if self.peek() == Some('"') {
+            LineText { text: self.string()?, markup: false }
+        } else {
+            self.pos += n;
+            self.typst_markup(TypstKind::Text, start + 2, start + n - 1);
+            LineText { text: self.src[start + 2..start + n - 1].to_string(), markup: true }
+        };
+        if t.text.trim().is_empty() {
+            self.error(start, "empty text").code(E0203).help("write the text in the quotes, e.g. `c4-p\"dolce\"`");
+            return None;
+        }
+        Some(t)
+    }
+
+    /// A dynamic that a text touches: `c4-"più"f`, `c4-p"dolce"`, with markup
+    /// `c4-p#[*dolce*]`, and in a hairpin's shorthands `c4-p"dolce"<` and
+    /// `c4-!"più"f`. In a line of dynamics it may stand on its own, `p"dolce"`.
+    /// False if there is none.
+    fn texted_dynamic(&mut self, items: &mut Vec<Item>, start: usize) -> bool {
+        let line = self.spacer_line == Some(SpacerLine::Dynamics);
+        let attached = self.peek() == Some('-');
+        let r = self.rest();
+        // Cheap to tell apart from every other word of the music.
+        if !(attached || line && r.starts_with(['"', '#', '!']) || line && r.starts_with(|c: char| c.is_ascii_alphabetic())) {
+            return false;
+        }
+        let mut at = attached as usize;
+        let ends = r[at..].starts_with('!');
+        at += ends as usize;
+        let before = Self::touching_text(&r[at..]);
+        at += before.unwrap_or(0);
+        let word = r[at..].find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(r.len() - at);
+        let after = Self::touching_text(&r[at + word..]);
+        if before.is_none() && after.is_none() || !DYNAMICS.contains(&&r[at..at + word]) {
+            return false;
+        }
+        let rest = &r[at + word + after.unwrap_or(0)..];
+        let closed = |s: &str| s.is_empty() || s.starts_with(|c: char| c.is_whitespace() || "()[]|@#-~^_".contains(c)) || s.starts_with("//");
+        if !closed(rest) && !(rest.starts_with(['<', '>']) && closed(&rest[1..])) {
+            return false;
+        }
+        self.pos += attached as usize + ends as usize;
+        let mut t = Tweak::default();
+        if before.is_some() {
+            t.texts.before = self.read_touching_text();
+        }
+        let d = self.src[self.pos..self.pos + word].to_string();
+        self.pos += word;
+        if after.is_some() {
+            t.texts.after = self.read_touching_text();
+        }
+        let hairpin = self.peek().filter(|c| matches!(c, '<' | '>'));
+        if hairpin.is_some() {
+            self.bump();
+        }
+        let id = self.span_id();
+        let span = self.sp(start);
+        let item = |cmd: Command| if attached { Item::Cmd { cmd, span } } else { Item::Unattached { cmd, span } };
+        if ends {
+            items.push(item(Command::HairpinEnd(id.clone())));
+        }
+        if t != Tweak::default() {
+            items.push(self.cmd(Command::TweakNext(Box::new(t)), start));
+        }
+        items.push(item(Command::Dynamic(d)));
+        match hairpin {
+            Some('<') => items.push(item(Command::HairpinCresc(id))),
+            Some(_) => items.push(item(Command::HairpinDim(id))),
+            None => {}
+        }
+        self.cmd_end = self.pos;
+        true
+    }
+
+    /// `#dynamic(…)[p]`, `#dynamic(…)[<]`: a dynamic or hairpin with options.
+    fn dynamic_command(&mut self, start: usize, items: &mut Vec<Item>) {
+        let mut args = vec![];
+        if self.eat('(') {
+            self.arg_list(&mut args);
+        }
+        let open = self.pos;
+        if !self.eat('[') {
+            self.error(start, "`#dynamic` needs its dynamic or hairpin in brackets").code(E0008).help("e.g. `c4 #dynamic(parentheses: true)[p]` or `c4 #dynamic(dashed)[<]`");
+            return;
+        }
+        let body = self.markup_block(open);
+        let (mark, name) = body.trim().split_once('@').map_or((body.trim(), None), |(m, n)| (m.trim_end(), Some(n.trim().to_string())));
+        let mark = mark.strip_prefix('-').unwrap_or(mark).to_string();
+        let id = name.or_else(|| self.span_id());
+        self.marked(&mark, id, args, start, open, items);
+    }
+
+    /// The dynamic or hairpin `mark` with options; `open` is where it is written.
+    fn marked(&mut self, mark: &str, id: Option<String>, args: Vec<Arg>, start: usize, open: usize, items: &mut Vec<Item>) {
+        let dynamic = DYNAMICS.contains(&mark);
+        if !dynamic && !matches!(mark, "<" | ">") {
+            let end = self.pos.max(open + 1);
+            let two = mark.len() > 1 && mark.trim_matches(|c| matches!(c, '<' | '>' | '!')) != mark;
+            let e = self.error_in(open, end, format!("`{mark}` is not a dynamic or hairpin")).code(E0010);
+            let _ = if mark == "!" {
+                e.help("the end of a hairpin has no options: write `-!` after its note")
+            } else if two {
+                e.help("give each mark its own options: `c4 #dynamic(…)[p] #dynamic(…)[<]`")
+            } else {
+                e.help("the brackets hold one dynamic, `[p]`, or hairpin, `[<]` or `[>]`")
+            };
+            return;
+        }
+        let entry = if dynamic { &commands::DYNAMIC_MARK } else { &commands::HAIRPIN_MARK };
+        let mut call = Call { args, span_id: id, ..Call::default() };
+        call.tweak = self.take_tweak(&mut call.args, entry);
+        self.check_args("dynamic", &call, entry);
+        if let Some(t) = call.tweak.take() {
+            items.push(self.cmd(Command::TweakNext(t), start));
+        }
+        let cmd = match mark {
+            "<" | ">" if !call.args.is_empty() => {
+                let Some(spec) = self.hairpin_spec(&call) else { return };
+                Command::Cresc { cresc: mark == "<", id: call.span_id, spec: Box::new(spec) }
+            }
+            "<" => Command::HairpinCresc(call.span_id),
+            ">" => Command::HairpinDim(call.span_id),
+            _ => Command::Dynamic(mark.to_string()),
+        };
+        items.push(self.cmd(cmd, start));
+    }
+
+    /// Options on the short form, `#p(…)` or `#<(…)`: an error that shows
+    /// the long form, which is what is read. False if the parentheses are a
+    /// slur's.
+    fn options_on_short_dynamic(&mut self, name: &str, start: usize, items: &mut Vec<Item>) -> bool {
+        let hairpin = matches!(name, "<" | ">" | "!");
+        let entry = if hairpin { &commands::HAIRPIN_MARK } else { &commands::DYNAMIC_MARK };
+        let inside = self.rest().strip_prefix('(').and_then(|r| r.split_once(')')).map(|r| r.0.to_string());
+        // `#<(a)` named the hairpin once.
+        let named = inside.filter(|n| hairpin && !n.is_empty() && n.chars().all(is_ident_char) && !HAIRPIN_STYLES.contains(&n.as_str()));
+        if named.is_none() && !self.at_args(entry) {
+            return false;
+        }
+        let open = self.pos;
+        self.bump();
+        let mut args = vec![];
+        self.arg_list(&mut args);
+        let whole = self.g(start, self.pos);
+        if let Some(id) = named {
+            self.error(start, format!("`#{name}` takes no options")).code(E0006).suggest(whole, format!("#{name}@{id}"), "a hairpin's name goes after `@`");
+            items.push(self.cmd(match name {
+                "<" => Command::HairpinCresc(Some(id)),
+                ">" => Command::HairpinDim(Some(id)),
+                _ => Command::HairpinEnd(Some(id)),
+            }, start));
+            return true;
+        }
+        let long = format!("#dynamic{}[{name}]", &self.src[open..self.pos]);
+        self.error(start, format!("`#{name}` takes no options")).code(E0006).suggest(whole, long, "options go in the long form, `#dynamic`");
+        let id = self.span_id();
+        self.marked(name, id, args, start, start, items);
+        true
     }
 
     /// Dynamics and hairpins written as words of their own (`p`, `fp<`, `<`,
@@ -3426,6 +3619,13 @@ impl<'l> Parser<'l> {
                 .note("a sharp is written right after its note, with no space: `fs` or `f#`");
             return;
         }
+        if !top_level && name == "dynamic" {
+            self.dynamic_command(start, items);
+            return;
+        }
+        if !top_level && self.peek() == Some('(') && (DYNAMICS.contains(&name.as_str()) || matches!(name.as_str(), "<" | ">" | "!")) && self.options_on_short_dynamic(&name, start, items) {
+            return;
+        }
         if !top_level && self.dynamic_hairpin(&name, start, items) {
             return;
         }
@@ -4216,7 +4416,7 @@ impl<'l> Parser<'l> {
         }
     }
 
-    /// The options of a hairpin, `#<(dashed, parentheses: true)`: the ones
+    /// The options of a hairpin, `#dynamic(dashed, parentheses: true)[<]`: the ones
     /// `#cresc(hairpin, …)` takes.
     fn hairpin_spec(&mut self, call: &Call) -> Option<CrescSpec> {
         let mut spec = CrescSpec { form: Some("hairpin".into()), scope: self.scope, ..CrescSpec::default() };
@@ -5250,21 +5450,9 @@ impl<'l> Parser<'l> {
                 }
                 Command::VLine(v)
             }
-            "<" | ">" | "!" => {
-                // `#<(dashed)`: an unnamed style; any other unnamed value is the name.
-                let style_word = |a: &&Arg| name != "!" && HAIRPIN_STYLES.contains(&a.text.trim());
-                let id = call.span_id.clone().or_else(|| call.named("id").or_else(|| call.positional(0).filter(|a| !style_word(a))).map(|a| a.text.clone()));
-                let styled = call.args.iter().any(|a| a.name.as_deref().is_some_and(|k| k != "id")) || call.positional(0).is_some_and(|a| style_word(&a));
-                match name {
-                    "<" | ">" if styled => {
-                        let spec = self.hairpin_spec(&call)?;
-                        Command::Cresc { cresc: name == "<", id, spec: Box::new(spec) }
-                    }
-                    "<" => Command::HairpinCresc(id),
-                    ">" => Command::HairpinDim(id),
-                    _ => Command::HairpinEnd(id),
-                }
-            }
+            "<" => Command::HairpinCresc(call.span_id.clone()),
+            ">" => Command::HairpinDim(call.span_id.clone()),
+            "!" => Command::HairpinEnd(call.span_id.clone()),
             "cresc" | "dim" => {
                 let id = call.span_id.clone().or_else(|| call.named("id").map(|a| a.text.clone()));
                 let mut spec = self.cresc_spec(&call)?;
@@ -7177,6 +7365,54 @@ mod tests {
     }
 
     #[test]
+    fn texts_that_touch_a_dynamic() {
+        let music = |m: &str| {
+            let (d, e, _) = parse(&format!("#part(violin)[ {m} ]"));
+            assert!(e.is_empty(), "{m}: {e:?}");
+            let mut items = d.parts[0].staves[0].voices[0].clone();
+            items.retain(|i| !matches!(i, Item::Note { .. }));
+            let spans = regex_free(format!("{items:?}"));
+            spans
+        };
+        // Without the places in the source.
+        fn regex_free(s: String) -> String {
+            let mut out = String::new();
+            let mut rest = s.as_str();
+            while let Some(i) = rest.find("span: Span") {
+                out.push_str(&rest[..i]);
+                rest = &rest[i..];
+                rest = &rest[rest.find('}').unwrap() + 1..];
+            }
+            out + rest
+        }
+        for (short, long) in [
+            (r#"c4-"più"f d"#, r#"c4 #dynamic(before: "più")[f] d"#),
+            (r#"c4-p"dolce" d"#, r#"c4 #dynamic(after: "dolce")[p] d"#),
+            (r#"c4-"più"p#[*dolce*]< d"#, r#"c4 #dynamic(before: "più", after: [*dolce*])[p] #dynamic[<] d"#),
+            (r#"c4-< d-!#[_a [b] \]_]f^"x" e"#, r#"c4-< d-! #dynamic(before: [_a [b] \]_])[f]^"x" e"#),
+            (r#"c4-p"a">@x d-!@x"#, r#"c4 #dynamic(after: "a")[p] #dynamic[>]@x d-!@x"#),
+            (r#"c4 #dynamic(dashed)[<@a] d-!@a"#, r#"c4 #dynamic(style: dashed)[<]@a d-!@a"#),
+        ] {
+            assert_eq!(music(short), music(long), "{short}");
+        }
+        // On its own in a line of dynamics.
+        music(r#"#dynamics[ "più"p 2 < 2 | f"subito" 1 ] c1 | c"#);
+        // Options on the short form: an error with the long form as its fix.
+        for (old, new) in [
+            ("#p(parentheses: true)", "#dynamic(parentheses: true)[p]"),
+            (r#"#<(along: "molto")"#, r#"#dynamic(along: "molto")[<]"#),
+            ("#<(a)", "#<@a"),
+        ] {
+            let (_, e, _) = parse(&format!("#part(violin)[ c4 {old} d-!@a e-! f ]"));
+            let text = format!("{:?}", e[0]);
+            assert!(text.contains("takes no options") && text.contains(&format!("{new:?}")), "{old}: {text}");
+        }
+        for bad in ["c4 #dynamic(dashed)[p<] d", "c4 #dynamic(along: \"x\")[p] d", "c4 #dynamic[!] d", "c4 #dynamic d"] {
+            assert!(!parse(&format!("#part(violin)[ {bad} ]")).1.is_empty(), "{bad}");
+        }
+    }
+
+    #[test]
     fn dynamics_line() {
         // Marks where the notes have no onset: spacers that run beside the music.
         let line = |i: &Item| matches!(i, Item::DynamicsLine { .. });
@@ -7227,7 +7463,7 @@ mod tests {
 
     #[test]
     fn texts_beside_marks() {
-        let errors = |o: &str| parse(&format!("#part(violin)[ c4 #<({o}) d e f-! ]")).1.into_iter().map(|d| format!("{d:?}")).collect::<Vec<_>>();
+        let errors = |o: &str| parse(&format!("#part(violin)[ c4 #dynamic({o})[<] d e f-! ]")).1.into_iter().map(|d| format!("{d:?}")).collect::<Vec<_>>();
         for ok in ["along: \"molto\"", "along: [*molto*]", "along: (25%: \"a, b)\", 50: [x (y], 99.5% : \"c\",)", "before: \"a\", after: [b]", "before: none"] {
             assert!(errors(ok).is_empty(), "{ok}: {:?}", errors(ok));
         }
@@ -7264,8 +7500,8 @@ mod tests {
         let b = h[1].2.as_ref().unwrap();
         assert_eq!((b.poco.as_deref(), b.middle_at.as_deref(), b.dash_gap.as_deref()), (Some("start"), Some("30"), Some("0.8")));
         assert_eq!(b.text, Some(LineText::default()));
-        // `#<` with options is a styled hairpin.
-        let h = spans("#part(violin)[ c4 #<(dashed, color: red) d #>(a) e-f ]");
+        // A hairpin with options is a styled one.
+        let h = spans("#part(violin)[ c4 #dynamic(dashed, color: red)[<] d #>@a e-f ]");
         assert_eq!(h[0].2.as_ref().unwrap().form.as_deref(), Some("hairpin"));
         assert_eq!(h[0].2.as_ref().unwrap().style.as_deref(), Some("dashed"));
         assert_eq!((h[1].1.as_deref(), h[1].2.is_none()), (Some("a"), true));
@@ -7273,7 +7509,7 @@ mod tests {
             ("#part(violin)[ c4 #cresc(hairpin, wavy) d e-f ]", "a hairpin can't be `wavy`"),
             ("#part(violin)[ c4 #cresc(poco: often) d e-f ]", "is not a `poco`"),
             ("#part(violin)[ c4 #cresc(middle-at: 150%) d e-f ]", "percentage"),
-            ("#part(violin)[ c4 #<(wavy: 1) d e-f ]", "no option"),
+            ("#part(violin)[ c4 #dynamic(wavy: 1)[<] d e-f ]", "no option"),
         ] {
             let (_, diags, _) = parse(src);
             assert!(diags.iter().any(|d| d.is_error() && d.full_text().contains(want)), "{src}: {diags:?}");

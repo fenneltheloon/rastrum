@@ -944,7 +944,7 @@ Texts at barlines
 Texts beside dynamics and along spanners
 ========================================
 
-c4 #p(before: "più", after: [_dolce_]) #<(along: (25%: "poco", 75%: [*molto*]))
+c4 #dynamic(before: "più", after: [_dolce_])[p] #dynamic(along: (25%: "poco", 75%: [*molto*]))[<]
 
 ----------------------------------------
 

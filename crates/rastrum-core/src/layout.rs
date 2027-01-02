@@ -7902,9 +7902,7 @@ mod tests {
 
     /// Music with each object in its long form: `@` is where its options go.
     const OBJECTS: &[(&str, &str)] = &[
-        ("p", "c4 #p(@) d e f"),
-        ("<", "c4 #<(@) d e f-f"),
-        (">", "c4 #>(@) d e f-p"),
+        ("dynamic", "c4 #dynamic(@)[p] d e f"),
         ("cresc", "c4 #cresc(@) d e f | g1-f"),
         ("dim", "c4 #dim(@) d e f | g1-p"),
         ("staccato", "c4 #staccato(@) d2."),
@@ -8071,17 +8069,17 @@ mod tests {
             let out = engrave(src, &Options::default()).unwrap();
             out.systems[0].links.iter().filter(|l| matches!(l.what, Drawn::Dynamic(_) | Drawn::Hairpin(_))).map(|l| l.bbox).collect()
         };
-        let src = "#part(violin)[ c4 d #p(before: \"più\", after: [_dolce_]) e f ]";
+        let src = "#part(violin)[ c4 d #dynamic(before: \"più\", after: [_dolce_])[p] e f ]";
         let t = &beside(src, "dynamics")[0];
         assert_eq!(t.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["più", "_dolce_"]);
         assert!(t[0].2 < t[1].1 && t[0].3 == t[1].3, "{t:?}");
         // The dynamic stays centred on its note, and a hairpin starts after the text.
         let plain = boxes("#part(violin)[ c4 #p #< d e f-! ]");
-        let after = boxes("#part(violin)[ c4 #p(after: \"dolce\") #< d e f-! ]");
+        let after = boxes("#part(violin)[ c4 #dynamic(after: \"dolce\")[p] #< d e f-! ]");
         assert_eq!(plain[0][0], after[0][0]);
         assert!(after[1][0] > after[0][2] && after[1][0] > plain[1][0] + 2.0, "{plain:?} {after:?}");
         // At the end of a system it moves to the left.
-        let out = engrave("#part(violin)[ c4 d e f #pp(after: \"possibile sempre\") ]", &Options::default()).unwrap();
+        let out = engrave("#part(violin)[ c4 d e f #dynamic(after: \"possibile sempre\")[pp] ]", &Options::default()).unwrap();
         let end = out.systems[0].links.iter().find(|l| matches!(l.what, Drawn::Dynamic(_))).unwrap().bbox[2];
         assert!(end <= out.systems[0].width + 0.1, "{end} {}", out.systems[0].width);
     }
@@ -8092,17 +8090,17 @@ mod tests {
         // Outside a hairpin, below it below the staff; or in gaps in it.
         let along = "along: (25%: \"poco\", 75%: [*molto*])";
         let lines = |o: &str| {
-            let out = engrave(&long(&format!("c4 #<({o})")), &Options::default()).unwrap();
+            let out = engrave(&long(&format!("c4 #dynamic({o})[<]")), &Options::default()).unwrap();
             out.systems[0].svg.matches("<line").count() + out.systems[0].svg.matches("<path").count()
         };
-        let out = &beside(&long(&format!("c4 #<({along})")), "dynamics")[0];
-        let gaps = &beside(&long(&format!("c4 #<({along}, text-position: inline)")), "dynamics")[0];
+        let out = &beside(&long(&format!("c4 #dynamic({along})[<]")), "dynamics")[0];
+        let gaps = &beside(&long(&format!("c4 #dynamic({along}, text-position: inline)[<]")), "dynamics")[0];
         assert_eq!(out.len(), 2);
         assert!(out[0].1 < out[1].1 && out[0].3 > gaps[0].3 + 0.5, "{out:?} {gaps:?}");
         assert!(lines("text-position: inline, along: \"x\"") > lines("along: \"x\""));
         // Before and after it on its line, or outside where it is too short.
-        let y = |o: &str| beside(&format!("#part(violin)[ c4 #<({o}) d-! e f ]"), "dynamics")[0][0].3;
-        assert!(y("before: \"poco a poco\"") > beside(&long("c4 #<(before: \"poco\")"), "dynamics")[0][0].3 + 0.5);
+        let y = |o: &str| beside(&format!("#part(violin)[ c4 #dynamic({o})[<] d-! e f ]"), "dynamics")[0][0].3;
+        assert!(y("before: \"poco a poco\"") > beside(&long("c4 #dynamic(before: \"poco\")[<]"), "dynamics")[0][0].3 + 0.5);
         // The same options everywhere.
         for (m, role) in [
             ("#cresc(@)[ c4 d e f | g a b c ]".replace("[ c4", " c4").replace(" ]", ""), "cresc"),
@@ -8118,7 +8116,7 @@ mod tests {
             assert!(x("b") < x("m") && x("m") < x("n") && x("n") < x("a"), "{m}: {t:?}");
         }
         // Across a system break a text stays with its music.
-        let t = beside("#part(violin)[ c4 #<(along: (10%: \"one\", 90%: \"two\"), before: \"b\", after: \"a\") d e f | #break g a b c | c1-! ]", "dynamics");
+        let t = beside("#part(violin)[ c4 #dynamic(along: (10%: \"one\", 90%: \"two\"), before: \"b\", after: \"a\")[<] d e f | #break g a b c | c1-! ]", "dynamics");
         let names = |k: usize| t[k].iter().map(|t| t.0.as_str()).collect::<Vec<_>>();
         assert!(names(0).contains(&"one") && names(0).contains(&"b") && names(1).contains(&"two") && names(1).contains(&"a"), "{t:?}");
         assert_eq!(names(0).len() + names(1).len(), 4);
@@ -8189,6 +8187,9 @@ mod tests {
     #[test]
     fn every_object_can_be_adjusted() {
         let mut wrong = vec![];
+        // (A hairpin, written with the command of a dynamic.)
+        let hairpin = "c4 #dynamic(@)[<] d e f-f";
+        assert!(object_svg(hairpin, "color: rgb(\"#12ab34\"), opacity: 37%").contains(r#"opacity="0.37""#));
         for c in crate::commands::COMMANDS.iter().filter(|c| c.object) {
             let Some((name, music)) = OBJECTS.iter().find(|o| c.names.contains(&o.0)) else {
                 wrong.push(format!("`#{}` takes options but is not in the test's list", c.name()));
@@ -8374,7 +8375,7 @@ mod tests {
         // The side of the staff.
         assert!(glyph_y(&bar("c'4 #accent(placement: above) d2."), "articAccentAbove") < -2.0);
         assert!(glyph_y(&bar("c'4 #prall(placement: below) d2."), "ornamentShortTrill") > 2.0);
-        assert!(glyph_y(&bar("c'4 #p(placement: above) d2."), "dynamicPiano") < -2.0);
+        assert!(glyph_y(&bar("c'4 #dynamic(placement: above)[p] d2."), "dynamicPiano") < -2.0);
         // Signs and accidentals.
         glyph_y(&bar("c4 #fermata(long) d2."), "fermataLongAbove");
         glyph_y(&bar("c4 #mordent(lower: sharp) d2."), "accidentalSharp");
@@ -8384,7 +8385,7 @@ mod tests {
         assert_eq!(numbers("c1 | #bar-number(show: true) d1 | e1"), ["2"]);
         assert!(numbers("c1 | d1 | e1").is_empty());
         // The long form without options is the short one.
-        for (long, short) in [("c4 #p(@) d2.", "c4-p d2."), ("c4 #<(@) d2.-f", "c4-< d2.-f"), ("c4 #accent(@) d2.", "c4> d2."), ("c2 #tie(@) c", "c2~ c"), ("#slur(@)[ c4 d e2 ]", "c4( d e2)"), ("#beam(@)[ c8 d e f ] g2", "[c8 d e f] g2"), ("c1 #barline(double, @) c1", "c1 || c1"), ("c1 #barline(double, @) | c1", "c1 || c1")] {
+        for (long, short) in [("c4 #dynamic(@)[p] d2.", "c4-p d2."), ("c4 #dynamic(@)[<] d2.-f", "c4-< d2.-f"), ("c4 #accent(@) d2.", "c4> d2."), ("c2 #tie(@) c", "c2~ c"), ("#slur(@)[ c4 d e2 ]", "c4( d e2)"), ("#beam(@)[ c8 d e f ] g2", "[c8 d e f] g2"), ("c1 #barline(double, @) c1", "c1 || c1"), ("c1 #barline(double, @) | c1", "c1 || c1")] {
             assert_eq!(object_svg(long, "dx: 0"), object_svg(short, ""), "{long}");
         }
         // In a chord too, where its options are for one note's tie.

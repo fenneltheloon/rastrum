@@ -33,8 +33,8 @@ pub fn is_common(name: &str) -> bool {
     COMMON.iter().any(|p| p.name == name)
 }
 
-/// Texts written beside an object or along it: `#f(after: "dolce")`,
-/// `#<(along: (50%: "molto"))`.
+/// Texts written beside an object or along it: `#dynamic(after: "dolce")[f]`,
+/// `#dynamic(along: (50%: "molto"))[<]`.
 #[derive(Clone, Debug, Default, PartialEq, Hash)]
 pub struct MarkTexts {
     /// In front of it, and behind it.

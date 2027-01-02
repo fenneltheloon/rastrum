@@ -31,8 +31,8 @@ texts go round it (#emph[Behind Bars], p. 107):
 
 ```rastrum
 #part(violin)[
-  c4 #p(after: "dolce") d e f | g #f(before: "più") a b c |
-  c,1 #p(after: "sub.") | d2 e #mf(before: [*molto*]) | f1 |.
+  c4 #dynamic(after: "dolce")[p] d e f | g #dynamic(before: "più")[f] a b c |
+  c,1 #dynamic(after: "sub.")[p] | d2 e #dynamic(before: [*molto*])[mf] | f1 |.
 ]
 ```
 
@@ -47,7 +47,7 @@ with a show rule:
 
 ```rastrum
 #show dynamics: set text(fill: maroon)
-#part(violin)[ c4 #p(after: "dolce") d e f | g1 |. ]
+#part(violin)[ c4 #dynamic(after: "dolce")[p] d e f | g1 |. ]
 ```
 
 = Hairpins
@@ -95,8 +95,8 @@ can see they continue.
 
 ```rastrum
 #part(violin)[
-  c4-p #<(dashed) d e f | g1-f | g4 #>(dotted, color: maroon) f e d | c1-p |
-  c4 #<(parentheses: true) d e f | g1-mf |.
+  c4-p #dynamic(dashed)[<] d e f | g1-f | g4 #dynamic(dotted, color: maroon)[>] f e d | c1-p |
+  c4 #dynamic(parentheses: true)[<] d e f | g1-mf |.
 ]
 ```
 
@@ -108,9 +108,9 @@ the middle:
 
 ```rastrum
 #part(violin)[
-  c4-p #<(along: "molto") d e f | g1-f |
-  g4 #>(along: (20%: "poco", 50%: "a", 80%: "poco")) f e d | c d e d | c1-p |
-  c4 #<(before: "poco", after: [*ancora*]) d e f | g a b c | d1-f |.
+  c4-p #dynamic(along: "molto")[<] d e f | g1-f |
+  g4 #dynamic(along: (20%: "poco", 50%: "a", 80%: "poco"))[>] f e d | c d e d | c1-p |
+  c4 #dynamic(before: "poco", after: [*ancora*])[<] d e f | g a b c | d1-f |.
 ]
 ```
 
@@ -125,7 +125,7 @@ the same angle on either side. This is how to write a dynamic on the way:
 
 ```rastrum
 #part(violin)[
-  c4-p #<(along: (50%: [#mf]), text-position: inline) d e f | g a b c | d1-f |.
+  c4-p #dynamic(along: (50%: [#mf]), text-position: inline)[<] d e f | g a b c | d1-f |.
 ]
 ```
 
@@ -374,7 +374,7 @@ among them, and so does a hairpin (`opening`, `thickness`). #cross-link("/guide/
 has the rest:
 
 ```rastrum
-#part(viola)[ c4 #p(parentheses: true) d #<(opening: 2, color: blue) e f | g1 #f(scale: 1.4) |. ]
+#part(viola)[ c4 #dynamic(parentheses: true)[p] d #dynamic(opening: 2, color: blue)[<] e f | g1 #dynamic(scale: 1.4)[f] |. ]
 ```
 
 = Style settings

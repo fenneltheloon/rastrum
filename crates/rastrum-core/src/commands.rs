@@ -272,8 +272,6 @@ type C = CommandDoc;
 
 const OPENING: Param = own("opening", "number", "How far apart its lines are at the wide end, in staff spaces. Default `dynamics.hairpin-opening`.");
 
-const HAIRPIN_ID: &[Param] = &[opt("id", "name", "Name the hairpin so it can overlap others; same as writing `@name` after the command.")];
-
 const PLACEMENT: Param = own("placement", "above | below | auto", "The side of the staff it goes on. Default `auto`: where its kind of mark goes.");
 
 /// The `values` of an option that holds a text, and of one that holds texts
@@ -311,8 +309,7 @@ const CURVE: &[Param] = &[
 ];
 
 const HAIRPIN_PARAMS: &[Param] = &[
-    opt("id", "name", "Name the hairpin so it can overlap others; same as writing `@name` after the command."),
-    named("style", "solid | dashed | dotted", "The hairpin's lines, also written unnamed: `#<(dashed)`. Default solid."),
+    opt("style", "solid | dashed | dotted", "The hairpin's lines. Default solid."),
     named("parentheses", "bool", "Draw the hairpin in parentheses."),
     named("thickness", "number", "Line thickness in staff spaces. Default `dynamics.hairpin-thickness`."),
     named("color", "color", "A Typst colour. Default `dynamics.color`."),
@@ -323,6 +320,13 @@ const HAIRPIN_PARAMS: &[Param] = &[
     OPENING,
     PLACEMENT,
 ];
+
+/// The options of `#dynamic`: those of a hairpin, which include a dynamic's.
+const DYNAMIC_PARAMS: &[Param] = HAIRPIN_PARAMS;
+
+/// What `#dynamic` takes round a dynamic, and round a hairpin.
+pub static DYNAMIC_MARK: CommandDoc = C::new(&["dynamic"], "Dynamics", Note, "", "").params(DYNAMIC).object();
+pub static HAIRPIN_MARK: CommandDoc = C::new(&["dynamic"], "Dynamics", Note, "", "").params(HAIRPIN_PARAMS).object();
 
 const CRESC_PARAMS: &[Param] = &[
     opt("form", "text | hairpin", "`text`: the word and a line after it; `hairpin`: a hairpin. Default `cresc.form`."),
@@ -351,15 +355,19 @@ const CRESC_PARAMS: &[Param] = &[
 pub const COMMANDS: &[CommandDoc] = &[
     // ── Dynamics ──
     C::new(&["p", "pp", "ppp", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sffz", "sfp", "fz", "rf", "rfz", "n", "…"], "Dynamics", Note,
-        "A dynamic under its note (above it on vocal staves), attached to the note with `-`: `c4-p`, `c4-f`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `-p<` and `-mf>` start a hairpin on the dynamic, `-!f` ends the open hairpin on it, and `-!f>` also starts the next one there. Several attach in a row: `c4-f-<`. The command form `#p` works too, and takes options: `#p(parentheses: true)`, `#p(before: \"più\", after: \"dolce\")`.",
-        "c4-p d e-mf f-f g-sfz").params(DYNAMIC).object(),
-    C::new(&["<"], "Dynamics", Note, "Start a crescendo hairpin at its note, attached with `-`: `c4-<`. A name (`c4-<@a`) lets several hairpins overlap. `#<(dashed)` takes the hairpin options of `#cresc`, and texts: `#<(along: \"molto\")`.", "c4-< d e f-ff").params(HAIRPIN_PARAMS).object(),
-    C::new(&[">"], "Dynamics", Note, "Start a diminuendo hairpin at its note, attached with `-`: `c4->`.", "c4-> d e f-p").params(HAIRPIN_PARAMS).object(),
+        "A dynamic under its note (above it on vocal staves), attached to the note with `-`: `c4-p`, `c4-f`. Any combination from pppppp to ffffff, plus sf, sfz, sffz, sfp, sfpp, fp, fz, rf, rfz, sfzp, n (niente) and pf. A dynamic also ends an unnamed hairpin. Shorthands join a dynamic and a hairpin: `-p<` and `-mf>` start a hairpin on the dynamic, `-!f` ends the open hairpin on it, and `-!f>` also starts the next one there. Several attach in a row: `c4-f-<`. Text that touches it goes before or after it: `c4-\"più\"f`, `c4-p\"dolce\"`, with Typst markup `c4-p#[*dolce*]`. The command form `#p` works too. Options go in the long form, `#dynamic(parentheses: true)[p]`.",
+        "c4-p d e-mf f-f g-sfz"),
+    C::new(&["dynamic"], "Dynamics", Note,
+        "A dynamic or hairpin with options: `#dynamic(parentheses: true)[p]` is `-p` in parentheses, and `#dynamic(dashed)[<]` a dashed `-<`. The brackets hold one dynamic, or `<` or `>`. A hairpin's name goes in them or after them: `#dynamic(dashed)[<@a]`. `along`, `style`, `thickness`, `opening` and `text-position` are for hairpins. For text alone a dynamic has a shorthand, `c4-p\"dolce\"`.",
+        "c4 #dynamic(parentheses: true)[p] #dynamic(dashed, along: \"molto\")[<] d e f-f")
+        .params(DYNAMIC_PARAMS).text("dynamic").object(),
+    C::new(&["<"], "Dynamics", Note, "Start a crescendo hairpin at its note, attached with `-`: `c4-<`. A name (`c4-<@a`) lets several hairpins overlap. Options go in the long form, `#dynamic(dashed, along: \"molto\")[<]`.", "c4-< d e f-ff"),
+    C::new(&[">"], "Dynamics", Note, "Start a diminuendo hairpin at its note, attached with `-`: `c4->`.", "c4-> d e f-p"),
     C::new(&["cresc"], "Dynamics", Note,
         "Start a crescendo written out at its note: *cresc.* and a line to where it ends, at the next dynamic, at `!` or where the next hairpin starts, as a hairpin does. `#cresc(hairpin)` draws a hairpin instead. Its look comes from the `cresc` style group unless an option says otherwise; its text is the `cresc` element. Text values are plain text in quotes or Typst markup in brackets.",
         "c4 #cresc d e f | g1-f").params(CRESC_PARAMS).object(),
     C::new(&["dim", "decresc"], "Dynamics", Note, "Start a diminuendo written out at its note: *dim.* (or *decresc.*) and a line, with the options of `#cresc`.", "c4 #dim(poco: spread) d e f | g1-p").params(CRESC_PARAMS).object(),
-    C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `-!@a`) at its note, attached with `-`.", "c4-< d e-! f").params(HAIRPIN_ID),
+    C::new(&["!"], "Dynamics", Note, "End the hairpin (unnamed, or the one named with `-!@a`) at its note, attached with `-`.", "c4-< d e-! f"),
     // ── Articulations ──
     C::new(&["staccato"], "Articulations", Note, "Staccato dot (shorthand: `*` after the note).", "c4 #staccato d*").params(ARTICULATION).music("notes").object(),
     C::new(&["tenuto"], "Articulations", Note, "Tenuto line (shorthand: `_`).", "c4 #tenuto d_").params(ARTICULATION).music("notes").object(),
@@ -1185,6 +1193,7 @@ mod tests {
                 _ => {}
             }
             match c.body {
+                Body::Text if n == "dynamic" => src.push_str("[mf]"),
                 Body::Text => src.push_str("[x]"),
                 Body::Music if n == "only" => src.push_str("[break]"),
                 Body::Music if n == "divisi" => src.push_str("[c8 d e][a8 b c]"),
@@ -1203,7 +1212,8 @@ mod tests {
         assert_eq!(lookup("mark").unwrap().0.signature(), "#mark(enclosure: box | circle | none, …)[label]");
         assert_eq!(lookup("fermata").unwrap().0.signature(), "#fermata(shape?, placement: above | below | auto, …)[notes]");
         assert_eq!(lookup("decresc").unwrap().1, "dim");
-        assert_eq!(lookup("<").unwrap().0.signature(), "#<(id?, style: solid | dashed | dotted, parentheses: bool, thickness: number, color: color, before: string | markup, after: string | markup, along: (percent: string | markup, …) | string | markup, text-position: outside | inline, opening: number, placement: above | below | auto, …)");
+        assert_eq!(lookup("dynamic").unwrap().0.signature(), "#dynamic(style?, parentheses: bool, thickness: number, color: color, before: string | markup, after: string | markup, along: (percent: string | markup, …) | string | markup, text-position: outside | inline, opening: number, placement: above | below | auto, …)[dynamic]");
+        assert_eq!(lookup("<").unwrap().0.signature(), "#<");
         assert_eq!(lookup("sfz").unwrap().1, "sfz");
     }
 }
