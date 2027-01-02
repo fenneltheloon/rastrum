@@ -167,7 +167,7 @@ impl Slice<'_> {
             st,
             page,
             o,
-            ed: crate::glyphs::defaults(),
+            ed: crate::glyphs::defaults(st),
             shapes,
             beams,
             units,

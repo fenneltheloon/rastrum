@@ -216,6 +216,24 @@ other than the font's defaults, glyph boxes and advances are measured from
 the instanced outlines (the metadata describes the default instance), and an
 axis the font does not have is an error that lists the font's axes.
 
+The metadata also says how thick the font's designer wants the lines that go
+with its glyphs (`engravingDefaults`). Rastrum draws staff lines, ledger lines,
+stems, beams, slurs, ties, barlines, brackets, hairpins, tuplet brackets, lyric
+extenders, octave lines, repeat endings and the frames of rehearsal marks with
+those values. Your own settings win over the font's, and what the font does not
+give keeps Rastrum's default:
+
+#example(render: false, ```rastrum
+#set music(font: "Leland")
+#set notes(stem-thickness: 0.13)   // the rest as Leland recommends
+```)
+
+For Rastrum's own thicknesses, which are made for Bravura, with any font:
+
+#example(render: false, ```rastrum
+#set music(font: "Leland", use-font-defaults: false)
+```)
+
 The music font is one per score: set it at the top of the main file, or in
 `#set score(…)` / `#set part(…)` for one kind of output.
 

@@ -88,7 +88,8 @@ fn main() {
         "thinBarlineThickness", "thickBarlineThickness", "barlineSeparation",
         "thinThickBarlineSeparation", "repeatBarlineDotSeparation", "bracketThickness",
         "subBracketThickness", "hairpinThickness", "tupletBracketThickness",
-        "lyricLineThickness", "repeatEndingLineThickness", "pedalLineThickness",
+        "lyricLineThickness", "repeatEndingLineThickness", "octaveLineThickness",
+        "textEnclosureThickness", "dashedBarlineDashLength", "dashedBarlineGapLength",
     ] {
         let v = ed[key].as_f64().unwrap_or_else(|| panic!("missing engraving default {key}"));
         writeln!(out, "    {}: {v:.3},", snake(key)).unwrap();
