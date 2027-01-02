@@ -154,7 +154,7 @@ pub fn setting_doc(element: &str, name: &str) -> Option<String> {
         ("page", "numbering") => "page-numbers",
         _ => name,
     };
-    let group = rules::element(element).and_then(|e| e.group).unwrap_or(element);
+    let group = rules::element(element).and_then(|e| e.group).unwrap_or(rules::group_named(element));
     let key = rules::element(element).and_then(|e| e.style_key(name)).unwrap_or_else(|| format!("{group}.{name}"));
     for g in Style::docs() {
         if let Some(s) = g.settings.iter().find(|s| s.key == key) {
@@ -185,7 +185,7 @@ pub fn element_doc(name: &str) -> Option<String> {
         }
         return Some(s);
     }
-    Style::docs().into_iter().find(|g| g.key == name).map(|g| format!("**{}** style group: {}\n\n{}\n\n`rastrum style {}` lists its settings.", g.key, g.title, g.doc, g.key))
+    Style::docs().into_iter().find(|g| g.key == rules::group_named(name)).map(|g| format!("**{}** style group: {}\n\n{}\n\n`rastrum style {}` lists its settings.", g.key, g.title, g.doc, g.key))
 }
 
 /// Documentation of an instrument id (`violin1` is `violin`).
@@ -229,6 +229,9 @@ mod tests {
         assert!(at("#part(flute)[ c4 #prall(sca|le: 1.1) ]").unwrap().contains("Size relative"));
         assert!(at("#part(flute)[ c4 #pra|ll ]").unwrap().contains("As every object: `dx`"));
         assert!(at("#set beams(thick|ness: 0.6)").unwrap().contains("beams.thickness"));
+        assert!(at("#set note(st|em: up)").unwrap().contains("notes.stem"));
+        assert!(at("#set no|te(stem: up)").unwrap().contains("Notes"));
+        assert!(at("#part(flute)[ #note(st|em: up)[c4] ]").unwrap().contains("Stem direction"));
         assert!(at("#part(vio|lin1)[ c1 ]").unwrap().contains("Violin"));
         assert!(at("#part(flute)[ r1 #instrument-ch|ange(piccolo) c1 ]").unwrap().contains("#instrument-change"));
         assert!(at("#part(flute)[ r1 #instrument-change(pic|colo) c1 ]").unwrap().contains("**Piccolo**"));

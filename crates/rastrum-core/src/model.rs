@@ -178,6 +178,17 @@ pub enum Dir {
     Down,
 }
 
+impl Dir {
+    /// `up` or `down`; `None` for `auto`.
+    pub fn named(s: &str) -> Option<Dir> {
+        match s {
+            "up" => Some(Dir::Up),
+            "down" => Some(Dir::Down),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EvKind {
     Note,
@@ -2273,7 +2284,6 @@ struct VoiceBuilder<'a, 'b> {
     /// `#dynamics[ … ]` lines and the further voices of `#voices[ … ][ … ]`
     /// met in this voice, each to be built from where it was written.
     lines: Vec<(Lane, Vec<Item>)>,
-    stem: Option<Dir>,
     clefs: Vec<(Frac, ClefKind)>,
     /// Where each of `clefs` is written.
     clef_spans: Vec<(Frac, Span)>,
@@ -2546,8 +2556,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
     }
 
     fn push_event(&mut self, mut ev: Event) {
-        ev.stem = self.stem;
         ev.look = self.look.clone();
+        ev.stem = ev.look.stem.as_deref().filter(|_| !ev.look.stem_outside).and_then(Dir::named);
         ev.scope = self.scope();
         ev.ottava_scope = self.ottava_scope;
         ev.ottava = self.ottava;
@@ -3102,12 +3112,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 Adjusted::Note | Adjusted::Rest => Obj::Event,
                 Adjusted::Dots => Obj::Dots,
                 Adjusted::Flag => Obj::Flag,
-                Adjusted::Stem(dir) => {
-                    if let Some(up) = dir {
-                        ev.stem = up.map(|up| if up { Dir::Up } else { Dir::Down });
-                    }
-                    Obj::Stem
-                }
+                Adjusted::Stem => Obj::Stem,
                 Adjusted::Accidental => {
                     for h in &mut ev.heads {
                         h.acc = nest(h.acc.take(), Some(tweak));
@@ -3116,6 +3121,13 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
             };
             ev.adjust(obj, tweak);
+            // `#note(stem: up)`, the innermost that says it.
+            if what == Adjusted::Note {
+                if let Some(d) = ev.tweak(Obj::Event).and_then(|t| t.opt("stem")).map(str::to_string) {
+                    ev.stem = Dir::named(&d);
+                    (ev.look.stem, ev.look.stem_outside) = (Some(d), false);
+                }
+            }
         }
     }
 
@@ -3610,9 +3622,6 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 self.tl.voltas.push((self.time, s, self.scope(), span));
                 set_tweak(&mut self.tl.tweaks, now, Obj::Volta, tweak);
             }
-            Command::StemUp => self.stem = Some(Dir::Up),
-            Command::StemDown => self.stem = Some(Dir::Down),
-            Command::StemAuto => self.stem = None,
             Command::Ottava(n) => {
                 (self.ottava, self.ottava_by_hand, self.ottava_span, self.ottava_scope) = (n, Some(true), span, self.scope());
                 if tweak.is_some() {
@@ -3839,7 +3848,6 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         open_lines_by_name: OpenSpans::default(),
         pending_lines: vec![],
         lines: vec![],
-        stem: None,
         clefs: vec![],
         clef_spans: vec![],
         clefs_by_hand: vec![],

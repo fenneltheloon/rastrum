@@ -95,6 +95,12 @@ sixteenths in fours, one beat:
   to the next.
 - A new `#beamgroups` replaces all the groups of the one before.
 
+= Beams above or below
+<beams-above-or-below>
+A beam goes on the side its notes' stems do. Turn one with
+`#beam(direction: down)[ c8 d e f ]`, or its notes with `#note(stem: down)[ … ]`
+and `#set note(stem: down)` (see #cross-link("/guide/adjusting.typ", reference: <stem-direction>)[stem direction]).
+
 = Style settings
 <style-settings>
 #table(

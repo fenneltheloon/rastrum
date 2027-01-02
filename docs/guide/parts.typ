@@ -160,8 +160,9 @@ with #cross-link("/guide/divisi.typ")[`#divisi`] rather than `#voices`: it choos
 voices and separate staves, and marks the split and the return to #emph[unis.]
 
 Where only one voice has notes, for example while the other has a full-bar rest
-or spacers, its stems follow the normal rules. Force a direction with `stemup`,
-`stemdown` and `stemauto`.
+or spacers, its stems follow the normal rules. Force a direction with
+`#set note(stem: up)` in the voice, or `#note(stem: up)[ … ]` on some of its
+notes (see #cross-link("/guide/adjusting.typ", reference: <stem-direction>)[stem direction]).
 
 Voices that touch or cross are offset following the usual engraving
 conventions (Gould, #emph[Behind Bars]):

@@ -107,7 +107,7 @@ doc = "Noteheads, stems, accidentals, rests, beams and tuplets."
 key = "notes"
 title = "Notes, noteheads and stems"
 doc = "The look of one note, or of all: size, shape, colour, stem and dots."
-commands = ["notehead", "note", "stem", "stemup", "stemdown", "stemauto", "dots", "flag"]
+commands = ["notehead", "note", "stem", "dots", "flag"]
 groups = ["notes", "noteheads"]
 
 [[category.topic]]
