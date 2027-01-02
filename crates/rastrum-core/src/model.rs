@@ -954,6 +954,9 @@ pub struct Staff {
     pub ossia: Option<OssiaStaff>,
     /// The staff's `#ossia`s as written, until they get their staves.
     pub ossia_src: Vec<OssiaSrc>,
+    /// Where several voices share the staff as written: the start and end of
+    /// each `#voices` and `#divisi` block, in time order.
+    pub voice_blocks: Vec<(Frac, Frac)>,
     /// A staff of a player whose instruments need different kinds of staff
     /// (see `crate::doubling`).
     pub place: Option<StaffPlace>,
@@ -2352,6 +2355,8 @@ struct VoiceBuilder<'a, 'b> {
     /// `#ossia`s read in this voice, numbered from `ossia_base`.
     ossias: Vec<OssiaSrc>,
     ossia_base: usize,
+    /// Start and end of the first voice of each `#voices` and `#divisi` read.
+    voice_blocks: Vec<(Frac, Frac)>,
     /// Events (by number) that take their length from the bar or beat, not
     /// from a written value: `R`, `S`, bar repeats, automatic slashes and
     /// the wait for another part's cadenza. No tuplet counts them. In order.
@@ -3372,6 +3377,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }
                     if let Some(first) = music.first() {
                         self.run(first);
+                        self.voice_blocks.push((at, self.time));
                     }
                 }
                 Item::Ossia { spec, items, span } => {
@@ -3402,6 +3408,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.divisi_depth += 1;
                     self.run(&divisions[0]);
                     self.divisi_depth -= 1;
+                    self.voice_blocks.push((at, self.time));
                     if own {
                         self.divisi[id - self.divisi_base].end = self.time;
                     }
@@ -3885,6 +3892,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         main_lane: false,
         ossias: vec![],
         ossia_base: 0,
+        voice_blocks: vec![],
         off_grid: vec![],
         in_cadenza: false,
     }

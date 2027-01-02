@@ -92,8 +92,8 @@ impl<'a> Engraver<'a> {
         -(h.pos as f64) / 2.0 * self.tab_spacing(si)
     }
 
-    /// The stem direction of an event: `tab.stem-direction`, unless another
-    /// voice sounds with it, when each voice's stems go its own way.
+    /// The stem direction of an event: `tab.stem-direction`, unless it
+    /// shares its bar with another voice, when each voice's stems go its own way.
     pub(super) fn tab_dir(&self, si: usize, vi: usize, ei: usize) -> Dir {
         let e = &self.s.staves[si].voices[vi].events[ei];
         let sh = &self.shapes[si][vi][ei];
