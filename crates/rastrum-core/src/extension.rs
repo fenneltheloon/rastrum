@@ -58,11 +58,23 @@ fn label(p: Pitch, style: &Style) -> String {
     }
 }
 
+/// Where `#extension(…)` sets the string of a staff to a note, and to which;
+/// `None` where it is left to Rastrum.
+pub(crate) fn settings(st: &Staff) -> Vec<(Frac, Option<Pitch>)> {
+    let all = st.voices.iter().filter(|v| !v.cue).flat_map(|v| &v.events);
+    let mut out: Vec<_> = all.flat_map(|e| e.texts.iter().filter(|m| m.role == ROLE).map(move |m| (e.time, note(&m.text)))).collect();
+    out.sort_by_key(|s| s.0);
+    out
+}
+
 type At = (usize, usize);
 
-/// The notes an event plays, with its grace notes.
-fn played(e: &Event) -> impl Iterator<Item = Pitch> + '_ {
-    e.graces.iter().flat_map(|g| &g.heads).chain(&e.heads).map(|h| h.pitch)
+/// The notes an event plays, with its grace notes: in solo tuning, fingered
+/// as on strings in the usual tuning.
+fn played(e: &Event, part: &Part) -> Vec<Pitch> {
+    let up = part.bowed_at(part.instrument_at(e.time), e.time).map_or(0, |t| crate::scordatura::fingered_as(BASS, &t).1);
+    let down = crate::scordatura::interval(up).neg();
+    e.graces.iter().flat_map(|g| &g.heads).chain(&e.heads).map(|h| h.pitch.transpose(down)).collect()
 }
 
 /// A stretch of music without a rest long enough for a change.
@@ -105,6 +117,14 @@ fn staff(cx: &mut Ctx, part: &Part, st: &mut Staff, style: &Style) {
     if marks.is_empty() {
         return;
     }
+    // A fifth string has the notes an extension would.
+    for (_, t, m) in &marks {
+        let low = part.bowed_at(part.instrument_at(*t), *t).filter(|x| x.extension.is_none() && x.len() > 4 && x.reach(None, 0).0 < E);
+        if low.is_some() {
+            cx.warn(m.span.0, "this bass has a string below E, and no extension").code(W0006).label("nothing to set").help("give the extension with the tuning: `#tuning(preset: c-extension)`");
+            return;
+        }
+    }
     let notes: Vec<At> = own.iter().copied().filter(|&(vi, ei)| { let e = &st.voices[vi].events[ei]; e.kind == EvKind::Note && !e.heads.is_empty() && part.instrument_at(e.time).id == BASS }).collect();
     // The string starts at E.
     let mut now = Pitch::new(2, 0, 1);
@@ -117,7 +137,7 @@ fn staff(cx: &mut Ctx, part: &Part, st: &mut Staff, style: &Style) {
             now = p;
             out.push((*at, p, m.clone()));
             // One warning until the next setting.
-            let low = here.map(|(vi, ei)| &st.voices[vi].events[ei]).find_map(|e| Some((e, played(e).find(|q| (LOWEST..p.semitones()).contains(&q.semitones()))?)));
+            let low = here.map(|(vi, ei)| &st.voices[vi].events[ei]).find_map(|e| Some((e, played(e, part).into_iter().find(|q| (LOWEST..p.semitones()).contains(&q.semitones()))?)));
             if let Some((e, q)) = low {
                 let written = name(q).to_lowercase().replace('♭', "f").replace('♯', "s");
                 cx.warn(e.span, format!("the extension is set to {}, and this is a low {}", name(p), name(q)))
@@ -135,7 +155,7 @@ fn staff(cx: &mut Ctx, part: &Part, st: &mut Staff, style: &Style) {
                 _ => stretches.push(Stretch { first: at, end: e.time + e.dur, lowest: None, has_e: false }),
             }
             let s = stretches.last_mut().expect("a stretch");
-            for p in played(e) {
+            for p in played(e, part) {
                 let n = p.semitones();
                 s.has_e |= n == E;
                 if (LOWEST..E).contains(&n) && s.lowest.is_none_or(|l| n < l.semitones()) {
@@ -226,5 +246,13 @@ mod tests {
         assert_eq!(marks("#part(double-bass)[ #extension(ef) ef,2 r | #extension(auto) d2 r | e1 |. ]").0, ["1:1 E♭", "2:1 D", "2:3 E"]);
         assert_eq!(marks("#part(cello)[ #extension(auto) c1 ]"), (vec![], vec![W0006]));
         assert!(note("f").is_none() && note("g").is_none() && note("b").is_some() && note("bf").is_none());
+    }
+
+    #[test]
+    fn solo_tuning_and_other_basses() {
+        // The player fingers C where D sounds, and sets the extension to that.
+        let (m, d) = marks("#part(double-bass)[ #tuning(preset: solo-c-extension) #extension(auto) g,2 r | d1 |. ]");
+        assert_eq!((m, d), (vec!["1:3 C".to_string()], vec![]));
+        assert_eq!(marks("#part(double-bass)[ #tuning(preset: five-string) #extension(auto) c,1 ]"), (vec![], vec![W0006]));
     }
 }

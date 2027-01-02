@@ -205,6 +205,10 @@ pub fn instrument_doc(word: &str) -> Option<String> {
     if i.transposing() {
         s.push_str(" · transposing");
     }
+    let tunings = rastrum_core::fretted::preset_names(i.id);
+    if !tunings.is_empty() {
+        s.push_str(&format!("\n\ntunings: {}", tunings.join(", ")));
+    }
     if !i.aliases.is_empty() {
         s.push_str(&format!("\n\nalso: {}", i.aliases.join(", ")));
     }
@@ -224,6 +228,7 @@ mod tests {
 
     #[test]
     fn hovers() {
+        assert!(instrument_doc("double-bass").unwrap().contains("tunings: standard, solo, c-extension"));
         assert!(at("#part(flute)[ c4 #ferm|ata ]").unwrap().contains("#fermata"));
         assert!(at("```ty|pst x```\n#part(flute)[ c1 ]").unwrap().contains("Performance notes"));
         assert_eq!(at("```typst #ke|y```\n#part(flute)[ c1 ]"), None);

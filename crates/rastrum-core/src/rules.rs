@@ -216,7 +216,7 @@ pub const ELEMENTS: &[Element] = &[
     text("bend", &["bend"], "The amounts of string bends (½, full).").group("techniques"),
     text("slide", &["slide"], "Text over slides, `#slide(text: \"gliss.\")`.").group("techniques").defaults("style: \"italic\""),
     text("slur-letter", &["slur-letter"], "H and P over slurs on tab staves (`tab.slur-letters`)."),
-    text("tuning", &["tuning"], "Tuning and capo labels of fretted parts."),
+    text("tuning", &["tuning"], "Tuning and capo labels of fretted parts, and the tunings of bowed strings."),
     text("fingering", &["fingering"], "Fingerings: `c4-3`, `<c e g>4-135`, `c4-#fingering[♭4]`. What they mean depends on the instrument. Its style settings are the `fingering` group.").group("fingering"),
     text("fingering-diagram", &["fingering-diagram"], "The names in woodwind fingering diagrams, `#fingering-diagram(…)`: those of keys that have no shape. The holes and keys are drawn by the engraver; their style settings are the `fingering-diagram` group.").group("fingering-diagram"),
     text("pluck", &["pluck"], "Right-hand fingers of fretted instruments, `e4+i`. Its style settings are the `pluck` group.").group("pluck").defaults("style: \"italic\""),

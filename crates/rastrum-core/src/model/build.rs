@@ -409,6 +409,9 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
     // the tab staff. With instrument changes, once those are settled.
     let tab_shown = TabShown { show: tab_show.unwrap_or_else(|| style.tab.show.clone()), rhythms: tab_rhythms.unwrap_or_else(|| style.tab.rhythms.clone()) };
     let changing = !raw_changes.is_empty();
+    // Bowed strings are tuned too, but have no frets to choose.
+    let (frets, bowed): (FretsById, FretsById) = frets.into_iter().partition(|f| crate::fretted::is_fretted(f.0));
+    let retuned = crate::scordatura::retuned(&bowed, style);
     let own_frets = if changing { None } else { frets.first().map(|f| f.1.clone()) };
     if let (Some(fr), true) = (&own_frets, !staves.is_empty()) {
         fret_staff(&mut cx, &mut staves[0], fr, style);
@@ -447,7 +450,7 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
         (name, short)
     };
     let changes = instrument_changes(inst, staves.len(), &name, &short, raw_changes, style);
-    let part = Part { handle: pdef.handle.clone(), players: vec![pdef.handle.clone()], name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: 0..staves.len(), tacet, frets: own_frets, changes, scope: pdef.scope, divisi: vec![], divisi_merged: vec![] };
+    let part = Part { handle: pdef.handle.clone(), players: vec![pdef.handle.clone()], name, short, instrument: inst, family: inst.family, grouping: inst.grouping, staves: 0..staves.len(), tacet, frets: own_frets, bowed, retuned, changes, scope: pdef.scope, divisi: vec![], divisi_merged: vec![] };
     let spellings = std::mem::take(&mut cx.spellings);
     PartRead { key, part: Some(part), staves, staff_bars, cues: cue_reqs, changing: changing.then_some(Changing { frets, tab: tab_shown }), tk, tl, spellings, diags }
 }
@@ -459,6 +462,8 @@ struct SettleInput<'a> {
     /// Elements hidden by `#show element: none`.
     hidden: &'a [String],
     legacy_pitch: bool,
+    /// The score is at concert pitch.
+    concert: bool,
     /// The timeline, with the end of the music.
     tl: &'a Timeline,
 }
@@ -476,9 +481,9 @@ struct PartSettled {
 }
 
 fn settle_part(input: SettleInput) -> Arc<PartSettled> {
-    let SettleInput { sources: _, style: _, read, hidden, legacy_pitch, tl } = &input;
+    let SettleInput { sources: _, style: _, read, hidden, legacy_pitch, concert, tl } = &input;
     // The style is in the key of the reading.
-    let key = hash128_with_spans(&(read.key, hidden, tl));
+    let key = hash128_with_spans(&(read.key, hidden, concert, tl));
     if *legacy_pitch || crate::incremental::bypassed() {
         return Arc::new(settle(key, &input));
     }
@@ -491,7 +496,7 @@ fn settle_memoized(input: Keyed<SettleInput<'_>>) -> Arc<PartSettled> {
 }
 
 fn settle(key: u128, input: &SettleInput) -> PartSettled {
-    let &SettleInput { sources, style, read, hidden, legacy_pitch, tl } = input;
+    let &SettleInput { sources, style, read, hidden, legacy_pitch, concert, tl } = input;
     let end = tl.end;
     let mut diags = vec![];
     let mut steps = Steps::default();
@@ -546,7 +551,16 @@ fn settle(key: u128, input: &SettleInput) -> PartSettled {
     for st in staves.iter_mut().filter(|st| st.tab.is_none()) {
         let part = &parts[st.part];
         let place = st.place.clone();
-        crate::harmonics::resolve(&mut cx, st, &|t| { let i = part.instrument_on(place.as_ref(), t); Some((crate::harmonics::strings_of(i), i.name.to_lowercase())) }, style);
+        let settings = crate::extension::settings(st);
+        crate::harmonics::resolve(&mut cx, st, &|t| {
+            let i = part.instrument_on(place.as_ref(), t);
+            let set = settings.iter().rev().find(|s| s.0 <= t).and_then(|s| s.1);
+            Some((crate::harmonics::strings_of(i, part.bowed_at(i, t).as_ref(), set), i.name.to_lowercase()))
+        }, style);
+    }
+    // Scordatura written as fingered: the string of each note.
+    if !concert {
+        crate::scordatura::finger(&parts[0], &mut staves, style);
     }
     // Harp pedals: settings worked out, notes checked.
     harp_pedals(&mut cx, &parts[0], &mut staves, style);
@@ -748,7 +762,7 @@ fn finish(input: &FinishInput) -> PartFinished {
     for st in &mut staves {
         let part = &parts[st.part];
         let capo = |t: Frac| part.frets.as_ref().filter(|_| style.capo.notation == "transposed").map_or(Interval::UNISON, |fr| capo_interval(fr.capo_at(t)));
-        crate::clefs::choose(st, part, concert, style, &|e, h| h.pitch.transpose(used_transposition(part.instrument_at(e.time), concert).add(capo(e.time)).neg()).diatonic());
+        crate::clefs::choose(st, part, concert, style, &|e, h| h.pitch.transpose(part.transposition(part.instrument_at(e.time), e.time, concert).add(capo(e.time)).neg().add(h.fingered.unwrap_or(Interval::UNISON))).diatonic());
     }
 
     // ── cues: the cued parts' notes, as extra voices ──
@@ -805,7 +819,7 @@ fn finish(input: &FinishInput) -> PartFinished {
         // The written key for a concert key at `t`, and the interval to it.
         let written_key = |key: Key, t: Frac| -> (Key, Interval) {
             let inst = part.instrument_on(place.as_ref(), t);
-            let trans = used_transposition(inst, concert).add(capo_iv(t));
+            let trans = part.transposition(inst, t, concert).add(capo_iv(t));
             let transposing = !trans.is_unison();
             if staff.tab.is_some() || staff.percussion || !inst.key_signature {
                 (Key::open(), trans.neg())
@@ -827,11 +841,12 @@ fn finish(input: &FinishInput) -> PartFinished {
             written_iv.push(iv);
             let mut prev = k;
             let mut ivs = vec![];
-            // Where the concert key or the capo changes inside the bar.
+            // Where the concert key, the capo or the strings change inside the bar.
             let mut changes: Vec<Frac> = b.inner_keys.iter().map(|k| k.0).collect();
             if let (Some(fr), "transposed") = (part.frets_on(place.as_ref()), style.capo.notation.as_str()) {
                 changes.extend(fr.capos.iter().map(|c| c.0).filter(|t| *t > b.start && *t < b.end()));
             }
+            changes.extend(part.retunings().filter(|t| *t > b.start && *t < b.end()));
             changes.sort();
             changes.dedup();
             for t in changes {
@@ -858,7 +873,7 @@ fn finish(input: &FinishInput) -> PartFinished {
             .flat_map(|(i, b)| std::iter::once((b.start, written_iv[i])).chain(inner_iv[i].iter().copied()))
             .map(|(t, iv)| (t, iv.add(capo_iv(t))))
             .collect();
-        let simplify = style.transposition.simpler_accidentals && written_iv.iter().chain(inner_iv.iter().flatten().map(|x| &x.1)).any(|iv| !iv.is_unison());
+        let simplify = style.transposition.simpler_accidentals && (style.scordatura.notation == "fingered" && !part.bowed.is_empty() || written_iv.iter().chain(inner_iv.iter().flatten().map(|x| &x.1)).any(|iv| !iv.is_unison()));
         let to_written = |p: Pitch, iv: Interval| -> Pitch {
             let w = p.transpose(iv);
             if simplify && w.alter.abs() >= 2 && p.alter.abs() < 2 { w.simplified() } else { w }
@@ -897,9 +912,9 @@ fn finish(input: &FinishInput) -> PartFinished {
                 // An instrument change partway through the bar: the notes after it
                 // are in the new transposition (the key signature follows at the bar line).
                 let inst = part.instrument_on(place.as_ref(), e.time);
-                let iv = if std::ptr::eq(inst, part.instrument_on(place.as_ref(), bars[e.bar].start)) { seg_iv.unwrap_or(written_iv[e.bar]) } else { used_transposition(inst, concert).add(capo_iv(e.time)).neg() };
+                let iv = if std::ptr::eq(inst, part.instrument_on(place.as_ref(), bars[e.bar].start)) { seg_iv.unwrap_or(written_iv[e.bar]) } else { part.transposition(inst, e.time, concert).add(capo_iv(e.time)).neg() };
                 if let Some(u) = e.trill_upper {
-                    e.trill_upper = Some(to_written(u, iv));
+                    e.trill_upper = Some(to_written(u, iv.add(e.heads.last().and_then(|h| h.fingered).unwrap_or(Interval::UNISON))));
                 }
                 for h in e.heads.iter_mut().chain(e.graces.iter_mut().flat_map(|g| g.heads.iter_mut())).chain(&mut e.sounding) {
                     if cue {
@@ -907,7 +922,7 @@ fn finish(input: &FinishInput) -> PartFinished {
                         h.pos = h.written.diatonic() - clef.info().middle;
                         continue;
                     }
-                    let mut w = to_written(h.pitch, iv);
+                    let mut w = to_written(h.pitch, iv.add(h.fingered.unwrap_or(Interval::UNISON)));
                     if ott != 0 {
                         w = w.transpose(Interval::new(-7 * ott as i32, -12 * ott as i32));
                     }
@@ -986,14 +1001,18 @@ fn finish(input: &FinishInput) -> PartFinished {
             let extended = st.voices.iter().flat_map(|v| &v.events).any(|e| e.texts.iter().any(|m| m.role == crate::extension::ROLE));
             for v in st.voices.iter().filter(|v| !v.cue) {
                 for e in &v.events {
-                    let Some((lo, hi)) = part.instrument_at(e.time).range else { continue };
+                    let inst = part.instrument_at(e.time);
+                    let Some((lo, hi)) = inst.range else { continue };
+                    // Strings that `#tuning` gives are as low as they are.
+                    let tuned = part.bowed_at(inst, e.time).filter(|_| part.tuned_by(inst, e.time));
+                    let (lo, hi) = tuned.as_ref().map_or((lo, hi), |t| t.reach(crate::fretted::standard_tuning(inst.id).as_ref(), hi));
                     let name = part.names_at(e.time).0;
                     let name = if name.is_empty() { part.instrument_at(e.time).name } else { name };
                     // Harmonics go beyond it, and are checked on their own.
                     for h in e.heads.iter().filter(|h| h.harm.is_none()) {
                         let s = h.pitch.semitones();
-                        let lo = if extended { lo.min(crate::extension::LOWEST + 2) } else { lo };
-                        if s < lo - 2 || s > hi + 2 {
+                        let lo = if extended && tuned.is_none() { lo.min(crate::extension::LOWEST + 2) } else { lo };
+                        if s < lo - if tuned.is_some() { 0 } else { 2 } || s > hi + 2 {
                             let mut d = Diagnostic::warning(cx.sources, e.span, format!("{} is outside the usual range of {}", h.pitch.name(), name));
                             d.code(W0004);
                             ranges.push(((e.span.start, e.span.end, s), d));
@@ -1007,7 +1026,7 @@ fn finish(input: &FinishInput) -> PartFinished {
     // A capo change can change the written key without the concert key
     // changing: show the new key signature there.
     let mut key_changes = vec![];
-    for st in staves.iter_mut().filter(|st| (parts[st.part].frets.is_some() || !parts[st.part].changes.is_empty()) && st.tab.is_none()) {
+    for st in staves.iter_mut().filter(|st| (parts[st.part].frets.is_some() || !parts[st.part].retuned.is_empty() || !parts[st.part].changes.is_empty()) && st.tab.is_none()) {
         for i in 1..st.bars.len() {
             let before = st.end_key(i - 1);
             if (st.keys[i].fifths(), st.keys[i].mode) != (before.fifths(), before.mode) && !st.bars[i].key_change {
@@ -1200,7 +1219,7 @@ fn whole(input: &WholeInput) -> Whole {
     tl.end = end;
     let hidden = crate::rules::hidden(&doc.rules);
     let shared = Timeline { partial: tl.partial, cadenzas: tl.cadenzas.clone(), free_bars: tl.free_bars.clone(), end, short_end: tl.short_end, ..Timeline::default() };
-    let settled: Vec<Arc<PartSettled>> = reads.iter().map(|read| settle_part(SettleInput { sources, style, read, hidden: &hidden, legacy_pitch: opts.legacy_pitch, tl: &shared })).collect();
+    let settled: Vec<Arc<PartSettled>> = reads.iter().map(|read| settle_part(SettleInput { sources, style, read, hidden: &hidden, legacy_pitch: opts.legacy_pitch, concert, tl: &shared })).collect();
     merge_diags(cx.diags, sources, settled.iter().map(|p| (&p.diags[..], &p.steps)));
 
     // ── score measures: stretches between barlines common to all parts ──

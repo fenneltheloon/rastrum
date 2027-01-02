@@ -455,6 +455,7 @@ fn arguments(text: &str, node: &Node, offset: usize, word: Range<usize>) -> Vec<
     let Some((c, _)) = commands::lookup(&node.name) else { return vec![] };
     if let Some(n) = named {
         return match c.param(n) {
+            Some(_) if c.names[0] == "tuning" && n == "preset" => tunings(text, offset, word),
             Some(p) => values(p.values, word),
             None => vec![],
         };
@@ -610,6 +611,31 @@ fn values(spec: &str, replace: Range<usize>) -> Vec<Completion> {
         .filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '"' | '.')))
         .map(|v| Completion::new(v, CompletionKind::Value, replace.clone()))
         .collect()
+}
+
+/// The tunings of the instrument whose part `offset` is in, with their
+/// strings from the lowest.
+fn tunings(text: &str, offset: usize, replace: Range<usize>) -> Vec<Completion> {
+    use rastrum_core::fretted;
+    let before = &text[..offset];
+    // The instrument taken up last, or the part's own.
+    let named = |cmd: &str| before.rfind(cmd).map(|i| (i, before[i + cmd.len()..].split(')').next().unwrap_or("")));
+    let of = |args: &str| {
+        let own = args.split(',').find_map(|a| a.trim().strip_prefix("instrument:"));
+        let id = rastrum_core::instruments::instrument_of_handle(own.unwrap_or(args.split(',').next().unwrap_or("")).trim());
+        rastrum_core::instruments::lookup(id).and_then(|i| fretted::family_of(i.id))
+    };
+    let part = named("#part(");
+    let family = named("#instrument-change(").filter(|c| part.is_none_or(|p| p.0 < c.0)).or(part).and_then(|p| of(p.1));
+    let all = fretted::all_presets().iter().filter(|p| family.is_none_or(|f| f == p.0));
+    let mut out: Vec<Completion> = vec![];
+    for (_, name, strings) in all {
+        if !out.iter().any(|c| c.label == *name) {
+            let c = Completion::new(*name, CompletionKind::Value, replace.clone());
+            out.push(if family.is_some() { c.detail(*strings) } else { c });
+        }
+    }
+    out
 }
 
 fn instrument_ids(replace: Range<usize>) -> Vec<Completion> {
@@ -863,6 +889,13 @@ mod tests {
         assert!(v.contains(&"\"top\"".to_string()) && v.contains(&"@guitar".to_string()), "{v:?}");
         assert_eq!(labels_at("#part(guitar)[ c1 ]\n#set chords(part-scores: (@|"), ["guitar"]);
         assert!(labels_at("#show chords: |").contains(&"none".to_string()));
+        // The tunings of the instrument in hand.
+        let v = labels_at("#part(double-bass)[ #tuning(preset: |");
+        assert!(v.contains(&"viennese".to_string()) && !v.contains(&"dadgad".to_string()), "{v:?}");
+        let v = labels_at("#part(a, instrument: guitar)[ #tuning(preset: |");
+        assert!(v.contains(&"dadgad".to_string()) && !v.contains(&"solo".to_string()), "{v:?}");
+        let v = labels_at("#part(guitar)[ c1 #instrument-change(violin) #tuning(preset: |");
+        assert!(v.contains(&"calico".to_string()) && !v.contains(&"dadgad".to_string()), "{v:?}");
         let v = labels_at("#mark(enclosure: |");
         assert!(v.contains(&"circle".to_string()), "{v:?}");
     }
