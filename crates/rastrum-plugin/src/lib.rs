@@ -531,9 +531,10 @@ mod tests {
         let set = format!("#set text(font: \"Noto Serif\")\n{src}");
         assert_eq!(text(&set, r#"{"document-fonts": true}"#), is("Noto Serif", ""));
         assert_eq!(text(src, r#"{"document-fonts": true, "style": {"text.tab-font": "Inter"}}"#), is("", "Inter"));
-        // No estimate holds in a font the engraver does not know.
+        // No estimate holds in a font the engraver does not know, for the
+        // text or the instrument's name.
         let asked = |opts: &str| serde_json::from_slice::<serde_json::Value>(&texts_impl(b"#part(violin)[ c4^\"dolce\" d e f ]", opts.as_bytes(), b"", b"", b"").unwrap()).unwrap()["texts"].as_array().unwrap().len();
-        assert_eq!((asked(""), asked(r#"{"document-fonts": true}"#)), (0, 1));
+        assert_eq!((asked(""), asked(r#"{"document-fonts": true}"#)), (0, 2));
     }
 
     #[test]
@@ -575,7 +576,8 @@ mod tests {
         let ask = json(texts_impl(src, b"", b"", b"", b"").unwrap());
         assert_eq!(ask["texts"].as_array().unwrap().len(), 1, "{ask}");
         let all = json(texts_impl(src, br#"{"measure-all": true}"#, b"", b"", b"").unwrap());
-        assert_eq!(all["texts"].as_array().unwrap().len(), 2, "{all}");
+        // (The instrument's name too.)
+        assert_eq!(all["texts"].as_array().unwrap().len(), 3, "{all}");
         let opts = serde_json::json!({ "text-extents": { ask["texts"][0]["key"].as_str().unwrap(): [30.0, 1.0, 0.3] } }).to_string();
         let raised = |opts: &[u8]| {
             let out = json(render_impl(src, opts, b"", b"", b"").unwrap());

@@ -1775,8 +1775,20 @@ impl<'a> Engraver<'a> {
             all_rest[s.measure_at(*t)] = false;
         }
         let mut mark_measures = vec![false; nm];
-        for (t, _) in &s.marks {
-            mark_measures[s.measure_at(*t)] = true;
+        for m in &s.marks {
+            // What is at the barline that ends a measure starts the next unit.
+            let mi = mark_measure(s, m) + ends_bar(&m.1) as usize;
+            if let Some(there) = mark_measures.get_mut(mi) {
+                *there = true;
+            }
+        }
+        for e in s.staves.iter().flat_map(|st| &st.voices).flat_map(|v| &v.events) {
+            for b in e.texts.iter().filter_map(|m| m.bar) {
+                let mi = s.bar_text_measure(e.time + b.after, b.start) + !b.start as usize;
+                if let Some(there) = mark_measures.get_mut(mi) {
+                    *there = true;
+                }
+            }
         }
         // Measures with a key change inside them are never part of a multi-bar rest.
         let mut inner_key = vec![false; nm];
@@ -5790,7 +5802,7 @@ impl<'a> Engraver<'a> {
                 let total: f64 = e.dynamics.iter().map(|d| dynamic_room(e, d) * self.st.dynamics.scale + 0.4).sum::<f64>() - 0.4;
                 start = x + w / 2.0 + total / 2.0 + 0.6;
             }
-            for (n, m) in e.texts.iter().enumerate().filter(|(_, m)| m.placement == Placement::Auto) {
+            for (n, m) in e.texts.iter().enumerate().filter(|(_, m)| m.placement == Placement::Auto && m.bar.is_none()) {
                 let size = self.markup_size(m, self.st.text.expression_size);
                 let style = markup_style(m);
                 let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
@@ -6149,7 +6161,7 @@ impl<'a> Engraver<'a> {
             }
             // A line between two staves draws its own texts, except those placed.
             let between = st.voices[vi].dyn_line == Some(DynPlace::Between);
-            for (n, m) in e.texts.iter().enumerate().filter(|(_, m)| !between || m.placement != Placement::Auto) {
+            for (n, m) in e.texts.iter().enumerate().filter(|(_, m)| !between || m.placement != Placement::Auto || m.bar.is_some()) {
                 let size = self.markup_size(m, ts.expression_size);
                 if m.role == "registration" {
                     if !self.above_system(plan, (si, vi, ei), m.place.as_deref(), &sty.registration.placement) {
@@ -6162,7 +6174,14 @@ impl<'a> Engraver<'a> {
                     continue;
                 }
                 let style = markup_style(m);
-                let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
+                let goes_below = match m.placement {
+                    Placement::Above => false,
+                    Placement::Below => true,
+                    Placement::Auto => lower_voice,
+                };
+                // Whether barlines go on from the staff on the text's side.
+                let through = m.bar.is_some() && self.barline_spans(&plan.around.vis).iter().any(|&(a, b)| if goes_below { a <= si && si < b } else { a < si && si <= b });
+                let (x, anchor) = self.text_x(plan, m, e.time, x0, x, through);
                 // A note in a circle (`#extension`), and the circle's reach
                 // round it.
                 let circle = m.enclosure.as_deref().filter(|_| m.role == crate::extension::ROLE);
@@ -6175,11 +6194,6 @@ impl<'a> Engraver<'a> {
                     (x0, x1) = (x0 - e.pad[0], x1 + e.pad[2]);
                     t = Extent { width: x1 - x0, above: up, below: down };
                 }
-                let goes_below = match m.placement {
-                    Placement::Above => false,
-                    Placement::Below => true,
-                    Placement::Auto => lower_voice,
-                };
                 let y = if st.voices[vi].cue {
                     clear(x0, x1, t, cue_at(c, x0, x1, t, goes_below), !goes_below)
                 } else if goes_below { clear(x0, x1, t, below_at(c, x0, x1, t.above), false) } else { clear(x0, x1, t, above_at(c, x0, x1, t.lower(size)), true) };
@@ -6571,14 +6585,14 @@ impl<'a> Engraver<'a> {
             .collect();
         marks.sort_by_key(|(_, t, _)| *t);
         for (n, t, m) in marks {
-            let mi = s.measure_at(t);
+            let mi = m.bar.map_or_else(|| s.measure_at(t), |b| s.bar_text_measure(t, b.start));
             if !in_sys(mi) {
                 continue;
             }
             let x = if t == s.measures[mi].start && mi == m_first { x0 } else { self.x_of(plan, t, mi) };
             let size = self.markup_size(m, ts.tempo_size);
             let style = markup_style(m);
-            let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
+            let (x, anchor) = self.text_x(plan, m, t, x0, x, false);
             let e = system_text(m, size).extent();
             let (xa, xb) = span_of(x, e.width, anchor);
             let y = rows.place(xa, xb, size, e);
@@ -6709,8 +6723,9 @@ impl<'a> Engraver<'a> {
         let floor = -half - ms.staff_distance;
         // The baseline of a mark spanning `xa..xb`, `desc` below its baseline.
         let baseline = |c: &Canvas, xa: f64, xb: f64, desc: f64| c.top_over(xa - pad, xb + pad).min(floor) - pad - desc;
-        for (n, (t, mark)) in marks {
-            let mi = s.measure_at(*t);
+        for (n, both) in marks {
+            let (t, mark) = both;
+            let mi = mark_measure(s, both);
             if !in_sys(mi) || matches!(mark, Mark::Text(m) if m.placement == Placement::Below) {
                 continue;
             }
@@ -6804,12 +6819,14 @@ impl<'a> Engraver<'a> {
                 Mark::Text(m) => {
                     let size = self.markup_size(m, ts.tempo_size);
                     let style = markup_style(m);
-                    let anchor = if m.anchor.is_empty() { "start" } else { m.anchor };
+                    let (x, anchor) = self.text_x(plan, m, *t, x0, x, false);
                     let (xa, xb) = span_of(x, width, anchor);
                     let y = baseline(c, xa, xb, system_text(m, size).extent().below);
                     at = (x, y);
                     c.tweaked(tweak::rest(&m.tweak).as_ref(), Some((x, y)), |c| c.with_fields(placement_field(m), |c| c.markup_in(m.scope, x, y, &m.text, m.markup, size, anchor, style, "system-text", &m.args)));
-                    cursor = Some((*t, x + width + 0.8));
+                    if m.bar.is_none() {
+                        cursor = Some((*t, x + width + 0.8));
+                    }
                 }
             }
             c.adjust(&start, own, Some(at));
@@ -6901,20 +6918,69 @@ impl<'a> Engraver<'a> {
         if self.units[ui].first != mi || ui <= plan.units.start {
             return None;
         }
-        let x = self.unit_end_x(plan, ui - 1);
-        let bs = &self.st.barlines;
-        let (thin, thick) = (bs.thin_thickness, bs.thick_thickness);
         let mut kind = self.bar_end_kind(mi - 1);
         if s.measures[mi].repeat_start {
             kind = if kind == BarType::RepeatEnd { BarType::RepeatBoth } else { BarType::RepeatStart };
         }
-        Some(match kind {
-            BarType::Double => x - thin - bs.separation / 2.0,
-            BarType::Final | BarType::RepeatEnd => x - thick / 2.0,
-            BarType::RepeatStart => x + 0.2 + thick / 2.0,
-            BarType::RepeatBoth => x,
-            _ => x - thin / 2.0,
-        })
+        Some(self.barline_edges(self.unit_end_x(plan, ui - 1), kind)[1])
+    }
+
+    /// The left edge, the middle and the right edge of the lines of a barline
+    /// that [`Self::barline`] draws at `x`: without the dots of a repeat, and
+    /// the middle of a thick line if there is one.
+    fn barline_edges(&self, x: f64, kind: BarType) -> [f64; 3] {
+        let bs = &self.st.barlines;
+        let (thin, thick) = (bs.thin_thickness, bs.thick_thickness);
+        let pair = thick + self.ed.thin_thick_barline_separation + thin;
+        match kind {
+            BarType::Double => [x - 2.0 * thin - bs.separation, x - thin - bs.separation / 2.0, x],
+            BarType::Final | BarType::RepeatEnd => [x - pair, x - thick / 2.0, x],
+            BarType::RepeatStart => [x + 0.2, x + 0.2 + thick / 2.0, x + 0.2 + pair],
+            BarType::RepeatBoth => [x - pair + thick / 2.0, x, x + pair - thick / 2.0],
+            BarType::Dashed => [x - thin / 2.0, x, x + thin / 2.0],
+            _ => [x - thin, x - thin / 2.0, x],
+        }
+    }
+
+    /// Where a staff or system text goes and how it is anchored there: `x`,
+    /// at its note, or at its barline, held by an event (or mark) at `t`. A
+    /// text at a barline ends at it, as *Fine* and *D.C.* do (Gould,
+    /// p. 238), and at a start repeat starts there. `x0`: where the system starts;
+    /// `through`: the barline is beside the text, which keeps clear of it.
+    fn text_x(&self, plan: &SystemPlan, m: &Markup, t: Frac, x0: f64, x: f64, through: bool) -> (f64, &'static str) {
+        let or = |default| if m.anchor.is_empty() { default } else { m.anchor };
+        let Some(bar) = m.bar else { return (x, or("start")) };
+        let s = self.s;
+        let t = t + bar.after;
+        let mi = s.bar_text_measure(t, bar.start);
+        let ms = &s.measures[mi];
+        // The measure that the barline ends, if it is not inside one.
+        let ends = if t >= ms.start + ms.len { Some(mi) } else if t <= ms.start { mi.checked_sub(1) } else { None };
+        let inside = t > ms.start && ends.is_none();
+        let (edges, default) = if inside {
+            let kind = s.staves.iter().flat_map(|st| &st.inner_bars).find(|b| b.0 == t).map_or(BarType::Single, |b| b.1);
+            (self.barline_edges(self.inner_bar_x(plan, t, mi), kind), "end")
+        } else if let Some(b) = ends.filter(|&b| self.unit_of_measure[b] >= plan.units.start && self.units[self.unit_of_measure[b]].last == b) {
+            let ui = self.unit_of_measure[b];
+            let mut kind = self.bar_end_kind_on(b, &plan.around.vis);
+            if ui + 1 < plan.units.end && s.measures.get(b + 1).is_some_and(|m| m.repeat_start) {
+                kind = if kind == BarType::RepeatEnd { BarType::RepeatBoth } else { BarType::RepeatStart };
+            }
+            (self.barline_edges(self.unit_end_x(plan, ui), kind), if bar.start { "start" } else { "end" })
+        } else {
+            // At the start of the system.
+            let repeat = self.prefix(plan.units.start, plan.first).repeat_x;
+            (repeat.map_or([x0; 3], |rx| self.barline_edges(x0 + rx, BarType::RepeatStart)), "start")
+        };
+        let anchor = or(default);
+        let x = match (anchor, through) {
+            ("middle", _) => edges[1],
+            ("end", false) => edges[2],
+            ("end", true) => edges[0] - 0.4,
+            (_, false) => edges[0],
+            (_, true) => edges[2] + 0.4,
+        };
+        (x, anchor)
     }
 
     /// How far a tempo mark's texts reach below their baseline.
@@ -7207,6 +7273,19 @@ fn tempo_fields(tp: &crate::ast::TempoSpec) -> Vec<(&'static str, FieldValue)> {
 /// The fields of a tuplet's number.
 fn tuplet_fields(t: &crate::model::Tuplet) -> [(&'static str, FieldValue); 2] {
     [("actual", FieldValue::Int(t.num as i64)), ("normal", FieldValue::Int(t.den as i64))]
+}
+
+/// Whether a mark is a text at the barline that ends its measure.
+fn ends_bar(mark: &Mark) -> bool {
+    matches!(mark, Mark::Text(Markup { bar: Some(b), .. }) if !b.start)
+}
+
+/// The measure a mark belongs to.
+fn mark_measure(s: &Score, (t, mark): &(Frac, Mark)) -> usize {
+    match mark {
+        Mark::Text(Markup { bar: Some(b), .. }) => s.bar_text_measure(*t, b.start),
+        _ => s.measure_at(*t),
+    }
 }
 
 /// A text beside the staff, as it is typeset at `size`.
@@ -8821,6 +8900,48 @@ mod tests {
         assert!((y("#set cues(label-gap: 1.5)", "Play").0 - (play - 1.0)).abs() < 1e-6);
         assert!((y("#set cues(label-staff-gap: 6)", "Play").0 - (-8.0 - size * 0.25)).abs() < 1e-6);
         assert!(y("#set cues(label-gap: 1.5)", "pizz.").0 > pizz + 0.9);
+    }
+
+    /// The texts of each system with their anchor and how far `x` is from the
+    /// end of the system.
+    fn at_ends(src: &str) -> Vec<Vec<(String, &'static str, f64)>> {
+        let out = engrave(src, &Options::default()).unwrap();
+        out.systems.iter().map(|s| s.texts.iter().filter(|t| matches!(t.role, "expression" | "system-text")).map(|t| (t.text.clone(), t.anchor, s.width - t.x)).collect()).collect()
+    }
+
+    #[test]
+    fn a_text_at_a_barline_ends_at_it() {
+        for src in [
+            "#part(violin)[ c'4 d e f :|#markup[Fine] ]",
+            "#part(violin)[ c'4 d e f |.^\"Fine\" ]",
+            "#part(violin)[ c'4 d e f |. #markup(system: true)[Fine] ]",
+            "#part(violin)[ c'1 ] #global[ *1 |._\"Fine\" ]",
+        ] {
+            let t = at_ends(src);
+            assert!(matches!(&t[0][..], [(f, "end", x)] if f == "Fine" && x.abs() < 0.6), "{src}: {t:?}");
+        }
+        // With another alignment, at that side of the barline.
+        let t = at_ends("#part(violin)[ c'4 d e f |.#markup(align: start)[Fine] ]");
+        assert!(t[0][0].1 == "start" && t[0][0].2 > 0.3, "{t:?}");
+    }
+
+    #[test]
+    fn a_text_between_joined_staves_is_clear_of_the_barline() {
+        let x = |m: &str| at_ends(&format!("#part(piano)[ #staff[ c'1 |.{m} ] #staff[ c,1 ] ]"))[0][0].2;
+        assert!(x("^\"a\"") < 0.6 && x("_\"a\"") > 1.0);
+    }
+
+    #[test]
+    fn a_text_at_a_barline_stays_on_its_side_of_a_system_break() {
+        let names = |src: &str| at_ends(src).iter().map(|s| s.iter().map(|t| format!("{} {}", t.0, t.1)).collect::<Vec<_>>().join(", ")).collect::<Vec<_>>();
+        for sys in ["false", "true"] {
+            let src = format!("#part(violin)[ c'1 |#markup(system: {sys})[a] #break d1 |:#markup(system: {sys})[b] #break e1 | f1 |. ]");
+            assert_eq!(names(&src), ["a end", "", "b start"], "{src}");
+        }
+        // Held by a note that lasts beyond its bar, and by a rest.
+        assert_eq!(names("#part(violin)[ c'1. d2 |^\"a\" #break e1 ]"), ["a end", ""]);
+        assert_eq!(names("#part(violin)[ c'2 d1. |^\"a\" #break e1 ]"), ["a end", ""]);
+        assert_eq!(names("#part(violin)[ c'1 |: #markup[a] R1*2 |^\"b\" R1*2 :| ]"), ["a start, b end"]);
     }
 
     #[test]

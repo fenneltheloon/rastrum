@@ -1,6 +1,6 @@
 //! Syntax tree for Rastrum source files.
 
-use crate::pitch::Mode;
+use crate::pitch::{Frac, Mode};
 use crate::tweak::{Tw, Tweak};
 
 /// A range of global byte offsets in a project's sources (see
@@ -603,6 +603,18 @@ pub struct Markup {
     pub span: Written,
     /// The options every object takes.
     pub tweak: Tw,
+    /// It is attached to a barline (`:|^"Fine"`), not to a note.
+    pub bar: Option<AtBar>,
+}
+
+/// The barline a text is attached to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct AtBar {
+    /// How long after the start of the event that holds the text it is.
+    pub after: Frac,
+    /// It is a start repeat: the text belongs to the bar after the barline,
+    /// not to the one before, and is held by an event of that bar.
+    pub start: bool,
 }
 
 /// A span that is not part of the value it is in: it hashes as nothing (as

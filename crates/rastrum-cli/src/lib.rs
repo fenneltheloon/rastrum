@@ -1318,6 +1318,9 @@ mod tests {
         let up = ys(double, "b1^\"x\"", "expression") - ys("", "b1^\"x\"", "expression");
         let down = ys(double, "b1_\"x\"", "expression") - ys("", "b1_\"x\"", "expression");
         assert!((-0.7..-0.4).contains(&up) && (1.3..1.6).contains(&down), "{up} {down}");
+        // Of two lines, the last is as near the staff as one line is.
+        let pitch = ys("", "b1^#markup[x]", "expression") - ys("", "b1^#markup[x \\ x]", "expression");
+        assert!((2.0..3.2).contains(&pitch), "{pitch}");
         // A rule that leaves the size alone leaves the text where it was.
         assert!(near(ys("#show markup: set text(fill: red)", "b1^\"x\"", "expression"), ys("", "b1^\"x\"", "expression")));
     }

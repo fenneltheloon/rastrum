@@ -320,11 +320,15 @@ impl PartWriter<'_> {
                 let boxed = (registration && m.enclosure.as_deref().unwrap_or(&self.style.registration.enclosure) == "box").then_some("rectangle");
                 let frame = boxed.or(m.enclosure.as_deref().filter(|e| m.role == crate::extension::ROLE && *e == "circle"));
                 let top = registration && m.place.as_deref().unwrap_or(&self.style.registration.placement) == "system";
-                self.block(at, e.time, above, top, &text::runs(&m.text, m.markup, m.italic == Some(true), m.bold == Some(true)), frame);
+                let (t, rank) = match m.bar {
+                    Some(b) if !b.start => (e.time + b.after, Rank::End),
+                    _ => (e.time, Rank::Direction),
+                };
+                self.block(at, (t, rank), above, top, &text::runs(&m.text, m.markup, m.italic == Some(true), m.bold == Some(true)), frame);
             }
             for (j, _) in e.stop_jambs.iter().filter(|(j, _)| !hidden(j.tweak.as_deref())) {
                 let top = j.placement.as_deref().unwrap_or(&self.style.stop_jamb.placement) == "system";
-                self.block(at, e.time, true, top, &stop_jamb(j), None);
+                self.block(at, (e.time, Rank::Direction), true, top, &stop_jamb(j), None);
             }
             self.dynamics(st, at, v, e);
             if let Some(press) = e.pedal.filter(|_| !hidden(e.tweak(Obj::Pedal))) {
@@ -345,7 +349,7 @@ impl PartWriter<'_> {
 
     /// A text of some runs, `top` for one above the whole system; nothing if
     /// it prints nothing.
-    fn block(&mut self, at: (usize, usize), t: Frac, above: bool, top: bool, runs: &[text::Run], frame: Option<&str>) {
+    fn block(&mut self, at: (usize, usize), (t, rank): (Frac, Rank), above: bool, top: bool, runs: &[text::Run], frame: Option<&str>) {
         if runs.is_empty() {
             return;
         }
@@ -354,7 +358,7 @@ impl PartWriter<'_> {
             attrs.push(("system", "only-top"));
         }
         let xml = self.direction(at.0, Some(at.1), &attrs, |x| styled(x, runs, frame), |_| {});
-        self.item(at.0, at.1, t, Rank::Direction, What::Xml(xml));
+        self.item(at.0, at.1, t, rank, What::Xml(xml));
     }
 
     fn dynamics(&mut self, st: &Staff, at: (usize, usize), v: &Voice, e: &Event) {

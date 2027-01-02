@@ -230,6 +230,8 @@ Each line is explained in full on the page it links to, or in the guide.
   [the same as `c4^#markup[_dolce_]`, see #cross-link("/guide/typst-blocks.typ")[Typst in a score]],
   [`#markup(options)[text]`],
   [text with options: `placement`, `system`, `align`, `size` and Typst `text()` arguments],
+  [`:|#markup[_Da Capo_]` `|.^"Fine"` `||_"text"`],
+  [text attached to a barline, where it ends, see #cross-link("/guide/text.typ", reference: <text-at-a-barline>)[Text at a barline]],
 )
 
 == Variables, cues and versions

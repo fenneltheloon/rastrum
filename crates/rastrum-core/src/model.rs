@@ -1496,6 +1496,12 @@ impl Score {
     pub fn header(&self, key: &str) -> Option<&str> {
         self.header.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
     }
+    /// The measure that a text at a barline at `t` belongs to: the one that
+    /// ends there, or the one that a start repeat starts.
+    pub fn bar_text_measure(&self, t: Frac, start: bool) -> usize {
+        let mi = self.measure_at(t);
+        if !start && mi > 0 && self.measures[mi].start == t { mi - 1 } else { mi }
+    }
     pub fn measure_at(&self, t: Frac) -> usize {
         match self.measures.binary_search_by(|m| m.start.cmp(&t)) {
             Ok(i) => i,
@@ -2318,6 +2324,10 @@ struct VoiceBuilder<'a, 'b> {
     inst_changes: Vec<RawChange>,
     /// Texts for the next note (`#position(3)`).
     pending_texts: Vec<Markup>,
+    /// Texts attached to a start repeat, for the next event, and the time of it.
+    pending_bar_texts: Vec<(Frac, Markup)>,
+    /// When the last barline written is.
+    last_bar: Frac,
     /// Open `#sul`/`#barre` lines.
     open_lines: Vec<OpenLine>,
     /// How notes look from here on (`#set noteheads(…)` in music).
@@ -2578,6 +2588,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         ev.graces = std::mem::take(&mut self.pending_graces);
         if matches!(ev.kind, EvKind::Note | EvKind::Rest | EvKind::Slash) {
             ev.texts.extend(std::mem::take(&mut self.pending_texts));
+        }
+        for (t, mut m) in std::mem::take(&mut self.pending_bar_texts) {
+            m.bar = Some(ast::AtBar { after: t - ev.time, start: true });
+            ev.texts.push(m);
         }
         let idx = self.voice.events.len();
         for (id, sp, tw) in std::mem::take(&mut self.pending_slurs) {
@@ -2897,6 +2911,20 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
 
     /// Attach a post-event command to the most recent event.
     fn attach(&mut self, cmd: Command, span: Span, tweak: Tw) {
+        let cmd = match cmd {
+            // A text at a barline needs no event before it, unless it is for
+            // the staff and the bar that ends there.
+            Command::Markup(m) if m.bar.is_some_and(|b| b.start || self.global || m.system == Some(true)) => {
+                let m = Markup { span: ast::Written(span), tweak, ..m };
+                if self.global || m.system == Some(true) {
+                    self.tl.marks.push((self.last_bar, Mark::Text(m), span));
+                } else {
+                    self.pending_bar_texts.push((self.last_bar, m));
+                }
+                return;
+            }
+            cmd => cmd,
+        };
         let Some(idx) = self.voice.events.len().checked_sub(1) else {
             self.pending_cmds.push((cmd, span, tweak));
             return;
@@ -2965,6 +2993,9 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     let t = ev.time;
                     self.tl.marks.push((t, Mark::Text(m), span));
                 } else {
+                    if let Some(b) = &mut m.bar {
+                        b.after = self.last_bar - ev.time;
+                    }
                     ev.texts.push(m);
                 }
             }
@@ -3288,6 +3319,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 Item::Bar { kind, span } => {
                     self.bars.push((self.time, *kind, *span));
+                    self.last_bar = self.time;
                     // `#barline(double, color: red) |`: the plain one adds nothing.
                     if tweak.is_some() {
                         set_tweak(&mut self.tl.tweaks, self.time, Obj::Barline, tweak);
@@ -3845,6 +3877,8 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         tab_rhythms: None,
         inst_changes: vec![],
         pending_texts: vec![],
+        pending_bar_texts: vec![],
+        last_bar: Frac::ZERO,
         open_lines: vec![],
         look: ast::Look::default(),
         scopes: vec![],
@@ -4624,7 +4658,11 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac], pickup_values: 
                     piece.chord_symbol = None;
                     piece.dynamics.clear();
                     piece.dynamic_spans.clear();
-                    piece.texts.clear();
+                    // A text at a barline is held by the last piece.
+                    piece.texts.retain_mut(|m| m.bar.as_mut().is_some_and(|b| {
+                        b.after = b.after - (t - e.time);
+                        !b.start
+                    }));
                     piece.labels.clear();
                     piece.cue_end = false;
                     piece.graces.clear();
@@ -4647,6 +4685,7 @@ fn split_at_barlines(v: &mut Voice, bars: &[Bar], cuts: &[Frac], pickup_values: 
                     }
                 }
                 if !is_last {
+                    piece.texts.retain(|m| m.bar.is_none_or(|b| b.start));
                     piece.arts.retain(|a| !matches!(a, Articulation::Fermata));
                     piece.techniques.retain(|t| !t.0.at_end());
                     piece.beam_end = false;
