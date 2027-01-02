@@ -294,7 +294,7 @@ pub struct Look {
     /// `notes.stem`: `up`, `down` or `auto`.
     pub stem: Option<String>,
     /// `stem` was set before the `#voices` or `#divisi` the notes are in:
-    /// where two voices sound together, each voice's stems go its own way.
+    /// in a bar that two voices share, each voice's stems go its own way.
     pub stem_outside: bool,
 }
 

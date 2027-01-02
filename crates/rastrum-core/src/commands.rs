@@ -621,7 +621,7 @@ pub const COMMANDS: &[CommandDoc] = &[
             named("128", "a+b+… | default", "The groups of 128th notes, counted in 128ths."),
         ]),
     C::new(&["voices"], "Voices and beams", Here,
-        "Independent lines sharing a staff, one bracketed block each, the blocks touching. It starts where it is written: the first voice carries on the music around it, the others last as long as their blocks. Where both voices have notes the first takes stems up, the second stems down. A block may be a `#dynamics[ … ]` line. Music without `#voices` is one voice.",
+        "Independent lines sharing a staff, one bracketed block each, the blocks touching. It starts where it is written: the first voice carries on the music around it, the others last as long as their blocks. In a bar where both voices have notes the first takes stems up, the second stems down, up to the end of the block. A block may be a `#dynamics[ … ]` line. Music without `#voices` is one voice.",
         "c4 d e f | #voices[ e4 f g a | b1 ][ c4 d e c | d1 ] | c1")
         .music("one block per voice"),
     C::new(&["divisi"], "Voices and beams", Here,
