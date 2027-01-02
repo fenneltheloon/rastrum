@@ -425,6 +425,10 @@ mod tests {
   #sul(g@)[ c,4 d e f | g a b c | c1 | c ] | #ottava(1@) c'4 d e f | g a b c | c1 | c | #ottava(0) c,1 | c-! |
   c4 #dynamic(text-position: inline@)[>] d e f | g a b c | d1 | c1 | c | #dynamic(before: "più", after: "dolce")[pp] c |.
 ]
+#part(viola)[
+  #slur(height: 2@)[ c'4 d e f | g a b c | d c b a | g f e d ] | c4 #ped(dy: 0@) d e f | g a b c | c1 | c4 #pedup(after: "x") d e f | c4 #slide(wavy@) g2. | #count(2@)[ c1 | c | c | c ] |
+  <c e g>4 #vline(wavy@) d e f |: #volta(1@) g a b c | c1 :| #volta(2) c1 | c | c | c | c |.
+]
 #part(guitar)[ #palm-mute(hide: false@)[ e8 e e e e e e e | e e e e e e e e | e1 | e | e | e ] | e1 |. ]
 "##;
 

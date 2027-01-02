@@ -779,6 +779,9 @@ pub struct BarCount {
     pub every: Option<u32>,
     pub from: u32,
     pub parens: Option<bool>,
+    /// The number of its first bar and how many bars it counts, where this
+    /// is a stretch of it with texts along it.
+    pub whole: Option<(u32, u32)>,
     pub scope: u32,
     /// Where it starts in the source.
     pub span: Span,
@@ -3751,7 +3754,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 self.open_lines.push(OpenLine { role, label, scope, start: first, before, span, tweak });
             }
             Command::CountStart { every, from, parens, scope } => {
-                self.open_counts.push(BarCount { start: self.time, end: self.time, every, from, parens, scope, span, tweak });
+                self.open_counts.push(BarCount { start: self.time, end: self.time, every, from, parens, whole: None, scope, span, tweak });
             }
             Command::CountEnd => {
                 if let Some(mut c) = self.open_counts.pop() {

@@ -4172,17 +4172,11 @@ impl<'a> Engraver<'a> {
                 let every = bc.every.unwrap_or(cs.every).max(1);
                 let parens = bc.parens.unwrap_or(cs.parentheses);
                 let bars = st.bars.iter().filter(|b| b.start >= bc.start && b.start < bc.end);
-                // The numbers here, and the first and last of them all.
                 let mut numbers = vec![];
-                let mut ends = (None, None);
                 for (k, b) in bars.enumerate() {
                     let n = bc.from + k as u32;
                     let mi = self.s.measure_at(b.start);
-                    if n % every != 0 {
-                        continue;
-                    }
-                    ends = (ends.0.or(Some(mi)), Some(mi));
-                    if mi < m_first || mi > m_last {
+                    if n % every != 0 || mi < m_first || mi > m_last {
                         continue;
                     }
                     let (start, end) = self.bar_extent(plan, b, mi);
@@ -4190,16 +4184,15 @@ impl<'a> Engraver<'a> {
                     let w = text_width(&label, cs.size, false);
                     let mid = (start + end) / 2.0;
                     let under = c.top_over(mid - w / 2.0, mid + w / 2.0).min(top);
-                    numbers.push((mid - w / 2.0, mid + w / 2.0, under - cs.gap));
+                    numbers.push((n, mid - w / 2.0, mid + w / 2.0, under - cs.gap));
                     c.linked((si, vi, 0), Drawn::Count(ci), |c| {
                         c.with_fields(&[("number", FieldValue::Int(n as i64))], |c| {
                             c.tweaked(bc.tweak.as_deref(), Some((mid, under - cs.gap)), |c| c.text_in(bc.scope, mid, under - cs.gap, label, cs.size, "middle", "normal", "count"))
                         })
                     });
                 }
-                let here = |m: Option<usize>| m.is_some_and(|m| m >= m_first && m <= m_last);
                 c.linked((si, vi, 0), Drawn::Count(ci), |c| {
-                    c.tweaked(bc.tweak.as_deref(), None, |c| self.draw_count_texts(c, plan, si, bc, &numbers, (here(ends.0), here(ends.1)), (m_first, m_last), top))
+                    c.tweaked(bc.tweak.as_deref(), None, |c| self.draw_count_texts(c, plan, si, bc, &numbers, every, (m_first, m_last), top))
                 });
             }
         }
@@ -5933,7 +5926,7 @@ impl<'a> Engraver<'a> {
         let half = self.shapes[si][vi][ei].head_w / 2.0;
         // A hairpin to the next dynamic is seen between them.
         let hairpin = v.hairpins.iter().any(|h| h.start == ei && v.events[h.start + 1..=h.end].iter().position(|e| !e.dynamics.is_empty()) == Some(h.end - h.start - 1));
-        let gap = if hairpin { MIN_HAIRPIN + 1.2 * self.st.dynamics.hairpin_gap } else { 0.5 };
+        let gap = if hairpin { MIN_HAIRPIN + 1.2 * self.st.dynamics.hairpin_gap } else { 0.9 };
         let above = dynamic_tweak(e, first).and_then(Tweak::above).or(e.dyn_above);
         let line = if v.dyn_line == Some(DynPlace::Between) { vi + 1 } else { 0 };
         let texts = e.dynamics.iter().any(|d| tweak::texts(dynamic_tweak(e, d)).is_some());
@@ -8222,6 +8215,94 @@ mod tests {
         let names = |k: usize| t[k].iter().map(|t| t.0.as_str()).collect::<Vec<_>>();
         assert!(names(0).contains(&"one") && names(0).contains(&"b") && names(1).contains(&"two") && names(1).contains(&"a"), "{t:?}");
         assert_eq!(names(0).len() + names(1).len(), 4);
+    }
+
+    #[test]
+    fn texts_beside_other_objects() {
+        let all = "before: \"b\", after: \"a\", along: (40%: \"m\", 60%: \"n\")";
+        let of = |music: &str, role: &str| beside(&format!("#part(violin)[ {} ]", music.replace('@', all)), role);
+        // In order from left to right.
+        for (m, role) in [
+            ("#slur(@)[ c'4 d e f | g a b c ] | c1", "expression"),
+            ("#slur(placement: below, @)[ c'4 d e f | g a b c ] | c1", "expression"),
+            ("c4 #slide(@) g'2. | c,1", "slide"),
+            ("#count(1, parentheses: false, @)[ c1 | c | c | c ]", "count"),
+            ("|: #volta(1, @) c1 | c :| c", "volta"),
+        ] {
+            let t = &of(m, role)[0];
+            let at = |s: &str| t.iter().find(|t| t.0 == s).unwrap_or_else(|| panic!("{m}: {s} {t:?}"));
+            for w in ["b", "m", "n", "a"].windows(2) {
+                assert!(at(w[0]).2 <= at(w[1]).1, "{m}: {t:?}");
+            }
+        }
+        // Outside the slur, whose middle is the furthest from the staff.
+        let t = &of("#slur(@)[ c'4 c c c | c c c c ]", "expression")[0];
+        let y = |s: &str| t.iter().find(|t| t.0 == s).unwrap().3;
+        assert!(y("m") < y("b") && y("n") < y("a"), "{t:?}");
+        // A vertical line has them above, below and at its side.
+        let t = &of("<c g' e'>1 #vline(@)", "line")[0];
+        let at = |s: &str| t.iter().find(|t| t.0 == s).unwrap();
+        assert!(at("b").3 < at("m").3 && at("m").3 < at("n").3 && at("n").3 < at("a").3, "{t:?}");
+        assert!(at("m").2 < at("b").2, "{t:?}");
+        // Beside the sign of a pedal, and on the way to where it comes up.
+        let t = &of("c4 #ped(@) d e f | g a b c #pedup", "expression")[0];
+        let at = |s: &str| t.iter().find(|t| t.0 == s).unwrap();
+        assert!(at("b").2 < at("a").1 && at("a").2 < at("m").1 && at("m").2 < at("n").1, "{t:?}");
+        // What is along a pedal stays with its music at a system break.
+        let t = of("c4 #ped(@) d e f | #break g a b c #pedup", "expression");
+        assert!(t[0].iter().any(|t| t.0 == "m") && t[1].iter().any(|t| t.0 == "n"), "{t:?}");
+        // A slide from or to nowhere has one text.
+        assert_eq!(of("c4 #slide(out: down, after: \"fall\") d2.", "slide")[0].len(), 1);
+        let d = engrave("#part(violin)[ c4 #slide(in: below, after: \"x\") ]", &Options::default()).unwrap_err();
+        assert!(d[0].message.contains("takes no `after:`"), "{d:?}");
+    }
+
+    #[test]
+    fn notes_make_room_for_texts_beside_dynamics() {
+        use crate::render::Drawn;
+        let dynamics = |src: &str| -> Vec<[f64; 4]> {
+            let out = engrave(src, &Options::default()).unwrap();
+            out.systems[0].links.iter().filter(|l| matches!(l.what, Drawn::Dynamic(_))).map(|l| l.bbox).collect()
+        };
+        let t = dynamics("#part(violin)[ c'8-p\"dolce\" d-f e-\"più\"p f g a b c-p\"semplice\" | c-\"molto\"f c c c c2 ]");
+        for w in t.windows(2) {
+            assert!(w[1][0] >= w[0][2] + 0.2, "{t:?}");
+        }
+        // None is pushed from its note.
+        let out = engrave("#part(violin)[ c'8-p\"dolce\" d-f e f g2 ]", &Options::default()).unwrap();
+        let links = &out.systems[0].links;
+        let mid = |w: fn(&Drawn) -> bool, k: usize| links.iter().filter(|l| w(&l.what)).nth(k).map(|l| (l.bbox[0] + l.bbox[2]) / 2.0).unwrap();
+        let (note, f) = (mid(|d| matches!(d, Drawn::Event), 1), mid(|d| matches!(d, Drawn::Dynamic(_)), 1));
+        assert!((note - f).abs() < 1.0, "{note} {f}");
+    }
+
+    #[test]
+    fn line_types_of_ones_own() {
+        let own = |def: &str, music: &str| engrave(&format!("#let own = {def}\n#part(violin)[ {music} ]"), &Options::default()).unwrap().systems[0].svg.clone();
+        let plain = |music: &str| engrave(&format!("#part(violin)[ {music} ]"), &Options::default()).unwrap().systems[0].svg.clone();
+        for (def, with, without) in [
+            ("line.with(zigzag, text: \"press.\")", "#own[ c4 d e f ]", "#line(zigzag, text: \"press.\")[ c4 d e f ]"),
+            ("line.with(zigzag, text: \"press.\")", "#own(text: \"more\")[ c4 d e f ]", "#line(zigzag, text: \"more\")[ c4 d e f ]"),
+            ("line.with(dashed)", "c4 #own d e #endline f", "c4 #line(dashed) d e #endline f"),
+            ("line.with(glyph: \"wiggleSawtooth\")", "#own(dotted)[ c4 d e f ]", "#line(dotted)[ c4 d e f ]"),
+            ("vline.with(end: hook)", "<c e>1 #own", "<c e>1 #vline(end: hook)"),
+            ("cresc.with(hairpin, dashed)", "c4 #own d e-! f", "c4 #cresc(hairpin, dashed) d e-! f"),
+        ] {
+            let strip = |s: String| s.lines().filter(|l| !l.contains("data-")).collect::<String>();
+            assert_eq!(strip(own(def, with)), strip(plain(without)), "{def} {with}");
+        }
+        for bad in ["#let own = slur.with(dashed)\n", "#part(violin)[ #line(glyph: \"nonsense\")[ c4 d ] ]", "#part(violin)[ c4^#markup[#glyph(\"nonsense\")] ]"] {
+            assert!(engrave(bad, &Options::default()).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn lines_repeat_and_spread_their_texts() {
+        let music = "[ c4 d e f | g a b c | c1 | c ]";
+        let t = &beside(&format!("#part(violin)[ #line(repeat: \"x\", repeat-gap: 4){music} ]"), "line")[0];
+        assert!(t.iter().filter(|t| t.0 == "x").count() > 3, "{t:?}");
+        let t = &beside(&format!("#part(violin)[ #line(none, spread: \"poco a poco\"){music} ]"), "line")[0];
+        assert_eq!(t.iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["poco", "a", "poco"]);
     }
 
     /// `#note(stem: …)[…]` and `#set note(stem: …)`, in music and for the

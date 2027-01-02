@@ -313,26 +313,29 @@ impl Engraver<'_> {
     // ── bar counts ──────────────────────────────────────────────────────
 
     /// The texts of a bar count in this system, on the line of its numbers:
-    /// `numbers` are the bars it prints, as their measure, left edge, right edge and
+    /// `numbers` are those printed here, each with its left edge, right edge and
     /// baseline. `top` is that of the staff.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_count_texts(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, count: &BarCount, numbers: &[(f64, f64, f64)], ends: (bool, bool), (m_first, m_last): (usize, usize), top: f64) {
+    pub(super) fn draw_count_texts(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, count: &BarCount, numbers: &[(u32, f64, f64, f64)], every: u32, (m_first, m_last): (usize, usize), top: f64) {
         let Some(texts) = tweak::texts(count.tweak.as_deref()) else { return };
         let size = self.st.count.size;
         let of = ("count", count.scope, size);
         let mut pieces = vec![];
-        if let (Some(t), true, Some(n)) = (&texts.before, ends.0, numbers.first()) {
-            pieces.push((self.piece(of, t, n.0 - GAP, "end"), n.2));
+        let bars: Vec<_> = self.s.staves[si].bars.iter().filter(|b| b.start >= count.start && b.start < count.end).collect();
+        // The first and the last number of all of it that are printed.
+        let (from, total) = count.whole.unwrap_or((count.from, bars.len() as u32));
+        let (first, last) = (from.next_multiple_of(every), (from + total).saturating_sub(1) / every * every);
+        if let (Some(t), Some(n)) = (&texts.before, numbers.iter().find(|n| n.0 == first)) {
+            pieces.push((self.piece(of, t, n.1 - GAP, "end"), n.3));
         }
-        if let (Some(t), true, Some(n)) = (&texts.after, ends.1, numbers.last()) {
-            pieces.push((self.piece(of, t, n.1 + GAP, "start"), n.2));
+        if let (Some(t), Some(n)) = (&texts.after, numbers.iter().find(|n| n.0 == last)) {
+            pieces.push((self.piece(of, t, n.2 + GAP, "start"), n.3));
         }
         // A place along it is one in its bars, which are all worth the same.
-        let bars: Vec<_> = self.s.staves[si].bars.iter().filter(|b| b.start >= count.start && b.start < count.end).collect();
         for (f, t) in texts.places() {
-            let at = f * bars.len() as f64;
-            let k = (at.floor() as usize).min(bars.len().saturating_sub(1));
-            let Some(b) = bars.get(k) else { continue };
+            let at = f * total as f64;
+            let k = (at.floor() as u32).min(total.saturating_sub(1));
+            let Some(b) = (from + k).checked_sub(count.from).and_then(|i| bars.get(i as usize)) else { continue };
             let mi = self.s.measure_at(b.start);
             if mi < m_first || mi > m_last {
                 continue;

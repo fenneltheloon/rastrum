@@ -560,6 +560,9 @@ impl<'a> Engraver<'a> {
         (voice.counts, origin.counts) = keep(&v.counts, |_, c| {
             (c.start < w.end && c.end > w.start).then(|| {
                 let mut c = c.clone();
+                if tweak::texts(c.tweak.as_deref()).is_some() {
+                    c.whole = Some((c.from, st.bars.iter().filter(|b| b.start >= c.start && b.start < c.end).count() as u32));
+                }
                 c.from += st.bars[..first_bar].iter().filter(|b| b.start >= c.start && b.start < c.end).count() as u32;
                 c.start = c.start.max(bars_from);
                 c.end = c.end.min(w.end);

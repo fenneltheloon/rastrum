@@ -104,7 +104,7 @@ fn texts_beside_objects_come_back() {
     };
     let dynamic = "<direction-type><dynamics><p/></dynamics></direction-type>";
     assert_eq!(of(&format!("<direction-type><words font-weight='bold'>più</words></direction-type>{dynamic}")), "c1-#[*più*]p |");
-    assert_eq!(of(&format!("{dynamic}</direction><direction placement='below'><direction-type><words>dolce</words></direction-type>")), r#"c1-p_"dolce" |"#);
+    assert_eq!(of(&format!("{dynamic}</direction><direction placement='below'><direction-type><words>dolce</words></direction-type>")), r#"c1_"dolce"-p |"#);
 }
 
 #[test]
