@@ -1015,6 +1015,12 @@ feasible on each instrument; `#set techniques(hand-reach: comfortable)` allows
 only what most hands do with ease, and `hand-reach: 110mm` is the reach of one
 player. `#set techniques(check-harmonics: off)` turns the check off.
 "##;
+W0029, "first note placed from the instrument's clef", r##"Given only by `rastrum migrate`, which reads a file the old way (the first note
+of a staff is the one nearest the middle line of the instrument's own clef) and
+writes the octave marks with which it stays the same note now that a `#clef` at
+the start of the staff counts: in a cello part that starts with
+`#clef(treble)`, an old `c` becomes `c,,`, and an old `c''` becomes `c`.
+"##;
 I0001, "long score without a page size", r##"Unless a page size is set, the page fits the music, which is one long system.
 That suits a snippet, but a whole score (more than 16 bars with no system break)
 becomes a page too wide to read or print. Nothing is wrong with the

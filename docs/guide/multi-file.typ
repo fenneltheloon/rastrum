@@ -289,6 +289,10 @@ the project is for Rastrum 0.3.0: compare the pages with the old ones
 - Errors that the new version finds and has one fix for are fixed: a command that was renamed,
   such as `#time`, which is `#meter` since 0.3, gets its new name. Others are listed for you to
   correct. This includes the scores that the project's Typst documents hold and read.
+- The first note of a staff that starts with a `#clef` is read from that clef since 0.3, and not from
+  the instrument's own. It gets the octave marks with which it stays the same note. A note in a
+  variable that starts several staves may need different marks in each: those are listed for you.
+  (For a score with no pin, add `rastrum = "0.2"` to a `rastrum.toml` first.)
 - Imports of the Rastrum package in the project's `.typ` and `.ras` files get the version that
   comes with this Rastrum.
 - If the full score fails in another Typst package, that package gets its newest version for the

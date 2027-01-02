@@ -102,7 +102,7 @@ fn build_whole(sources: &Sources, doc: &ast::Document, opts: &Options, style: &S
     let key = hash128(&(keys.doc, options_key(opts), style_key, with_cues));
     let input = WholeInput { sources, doc, opts, style, style_key, keys, with_cues, key };
     // `rastrum migrate` reads the source text, which is not in the key.
-    if opts.legacy_pitch || crate::incremental::bypassed() {
+    if opts.legacy_pitch || opts.legacy_octaves || crate::incremental::bypassed() {
         return Built(Arc::new(whole(&input)));
     }
     Built(whole_memoized(Keyed { key, value: input }))
@@ -147,6 +147,7 @@ struct ReadInput<'a> {
     handles: &'a [String],
     part_score: bool,
     legacy_pitch: bool,
+    legacy_octaves: bool,
     tacet: bool,
     /// The meters and keys so far, with the first part's and this part's
     /// barlines.
@@ -172,9 +173,9 @@ struct PartRead {
 }
 
 fn read_part(style_key: u128, pdef_key: u128, input: ReadInput) -> Arc<PartRead> {
-    let ReadInput { sources: _, style: _, pdef: _, handles, part_score, legacy_pitch, tacet, tk, tl } = &input;
-    let key = hash128_with_spans(&(style_key, pdef_key, handles, part_score, legacy_pitch, tacet, tk, tl));
-    if *legacy_pitch || crate::incremental::bypassed() {
+    let ReadInput { sources: _, style: _, pdef: _, handles, part_score, legacy_pitch, legacy_octaves, tacet, tk, tl } = &input;
+    let key = hash128_with_spans(&(style_key, pdef_key, handles, part_score, legacy_pitch, legacy_octaves, tacet, tk, tl));
+    if *legacy_pitch || *legacy_octaves || crate::incremental::bypassed() {
         return Arc::new(read(key, &input));
     }
     read_memoized(Keyed { key, value: input })
@@ -188,10 +189,10 @@ fn read_memoized(input: Keyed<ReadInput<'_>>) -> Arc<PartRead> {
 }
 
 fn read(key: u128, input: &ReadInput) -> PartRead {
-    let &ReadInput { sources, style, pdef, handles, part_score, legacy_pitch, tacet, .. } = input;
+    let &ReadInput { sources, style, pdef, handles, part_score, legacy_pitch, legacy_octaves, tacet, .. } = input;
     let (mut tk, mut tl) = (input.tk.clone(), input.tl.clone());
     let mut diags = vec![];
-    let mut cx = Ctx { sources, diags: &mut diags, part_score, handles: handles.to_vec(), legacy_pitch, spellings: vec![] };
+    let mut cx = Ctx { sources, diags: &mut diags, part_score, handles: handles.to_vec(), legacy_pitch, legacy_octaves, spellings: vec![] };
     let mut staves: Vec<Staff> = vec![];
     let mut staff_bars: StaffBars = vec![];
     let mut cue_reqs: Vec<(usize, CueReq)> = vec![];
@@ -221,10 +222,7 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
 
     for (si, sdef) in pdef.staves.iter().enumerate() {
         let clef = *inst.clefs.get(si).unwrap_or(inst.clefs.last().unwrap());
-        let mut reference = insts[0].1.reference_pitch(si);
-        if si >= insts[0].1.clefs.len() {
-            reference = Pitch::from_diatonic(clef.info().middle, 0);
-        }
+        let reference = insts[0].1.reference_pitch(si);
         let mut voices = Vec::new();
         let mut clefs = vec![(Frac::ZERO, clef)];
         let mut clef_spans = vec![];
@@ -243,21 +241,25 @@ fn read(key: u128, input: &ReadInput) -> PartRead {
         while let Some((lane, items)) = queue.pop_front() {
             let items = &items;
             let mut vb = new_builder(&mut cx, &mut tl, &mut tk, reference, name.clone());
+            if si >= inst.clefs.len() {
+                // (An added staff was read at the pitch written.)
+                vb.near.old = Pitch::from_diatonic(clef.info().middle, 0);
+            }
             let start = match lane.clone() {
                 Lane::Main => {
                     vb.voice.slot = Some(voices.len());
                     None
                 }
-                Lane::Voice { at, prev, look, scope, span, divisi, slot } => {
-                    vb.prev = prev;
+                Lane::Voice { at, near, look, scope, span, divisi, slot } => {
+                    vb.near = near;
                     vb.scopes = vec![scope];
                     vb.look = look;
                     vb.voice.divisi = divisi;
                     vb.voice.slot = Some(slot);
                     Some((at, span))
                 }
-                Lane::Ossia { at, prev, look, scope, span, id } => {
-                    vb.prev = prev;
+                Lane::Ossia { at, near, look, scope, span, id } => {
+                    vb.near = near;
                     vb.scopes = vec![scope];
                     vb.look = look;
                     vb.voice.ossia = Some(id);
@@ -500,7 +502,7 @@ fn settle(key: u128, input: &SettleInput) -> PartSettled {
     let end = tl.end;
     let mut diags = vec![];
     let mut steps = Steps::default();
-    let mut cx = Ctx { sources, diags: &mut diags, part_score: false, handles: vec![], legacy_pitch, spellings: read.spellings.clone() };
+    let mut cx = Ctx { sources, diags: &mut diags, part_score: false, handles: vec![], legacy_pitch, legacy_octaves: false, spellings: read.spellings.clone() };
     let mut parts: Vec<Part> = read.part.iter().cloned().collect();
     let mut staves = read.staves.clone();
     let mut staff_bars = read.staff_bars.clone();
@@ -747,7 +749,7 @@ fn finish(input: &FinishInput) -> PartFinished {
     let &FinishInput { sources, style, settled, index, concert, part_score, hide_symbols, end, splits, measures, cued } = input;
     let mut diags = vec![];
     let mut steps = Steps::default();
-    let mut cx = Ctx { sources, diags: &mut diags, part_score: false, handles: vec![], legacy_pitch: false, spellings: vec![] };
+    let mut cx = Ctx { sources, diags: &mut diags, part_score: false, handles: vec![], legacy_pitch: false, legacy_octaves: false, spellings: vec![] };
     let mut parts = vec![settled.part.clone()];
     let mut staves = settled.staves.clone();
     let cue_reqs = &settled.cues;
@@ -1048,7 +1050,7 @@ fn whole(input: &WholeInput) -> Whole {
     let mut diags = vec![];
     let part_score = opts.is_part_score();
     let handles: Vec<String> = doc.parts.iter().map(|p| p.handle.clone()).collect();
-    let mut cx = Ctx { sources, diags: &mut diags, part_score, handles: handles.clone(), legacy_pitch: opts.legacy_pitch, spellings: vec![] };
+    let mut cx = Ctx { sources, diags: &mut diags, part_score, handles: handles.clone(), legacy_pitch: opts.legacy_pitch, legacy_octaves: false, spellings: vec![] };
     let mut tl = Timeline::default();
     let mut global_tk = TimeKeys { times: vec![(Frac::ZERO, TimeSig::new(4, 4))], keys: vec![(Frac::ZERO, Key::default())], spans: vec![], ..TimeKeys::default() };
     let align = match style.polymeter.align.as_str() {
@@ -1188,7 +1190,7 @@ fn whole(input: &WholeInput) -> Whole {
         }
         let shared = Timeline { partial: tl.partial, cadenzas: tl.cadenzas.clone(), free_bars: tl.free_bars.clone(), end: tl.end, ..Timeline::default() };
         let tacet = opts.tacet_staves.contains(&pdef.handle);
-        let read = read_part(style_key, keys.parts[pi], ReadInput { sources, style, pdef, handles: &handles, part_score, legacy_pitch: opts.legacy_pitch, tacet, tk, tl: shared });
+        let read = read_part(style_key, keys.parts[pi], ReadInput { sources, style, pdef, handles: &handles, part_score, legacy_pitch: opts.legacy_pitch, legacy_octaves: opts.legacy_octaves, tacet, tk, tl: shared });
         cx.diags.extend(read.diags.iter().map(|d| d.relocated(sources)));
         tl.partial = read.tl.partial;
         tl.marks.extend(read.tl.marks.iter().cloned());

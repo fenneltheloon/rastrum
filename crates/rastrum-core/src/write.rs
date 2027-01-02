@@ -25,7 +25,7 @@
 use std::fmt::Write as _;
 
 use crate::ast::{Duration, TimeSpec};
-use crate::instruments::{self, Instrument};
+use crate::instruments::{self, ClefKind, Instrument};
 use crate::model::{decompose, dur_value, reads_afresh, TimeSig};
 use crate::pitch::{spell_alter, Frac, Key, Mode, Pitch};
 
@@ -623,9 +623,29 @@ fn odd(n: i64) -> i64 {
 #[derive(Clone, Copy)]
 struct Hand {
     prev: Pitch,
+    /// When the staff starts, or changes to an instrument that is read afresh,
+    /// until the first note after it. A `#clef` then places that note.
+    begins: Option<Frac>,
+    /// That clef.
+    clef: Option<ClefKind>,
+    /// The same, kept after the first note for the staff's other voices.
+    opening: Option<ClefKind>,
     dur: Option<Duration>,
     instrument: Option<&'static Instrument>,
     staff: usize,
+}
+
+impl Hand {
+    /// What the next note is written against.
+    fn near(&self) -> Pitch {
+        match (self.begins, self.clef, self.instrument) {
+            (Some(_), Some(clef), Some(inst)) => inst.reference_in(clef),
+            _ => self.prev,
+        }
+    }
+    fn played(&mut self, p: Pitch) {
+        (self.prev, self.begins, self.clef) = (p, None, None);
+    }
 }
 
 struct Writer<'a> {
@@ -656,7 +676,7 @@ fn part(out: &mut String, piece: &Piece, p: &Part, bars: &[Placed]) {
         for l in &st.lines {
             block_line(out, l, bars, indent);
         }
-        let hand = Hand { prev: inst.map_or(Pitch::new(6, 0, 4), |x| x.reference_pitch(i)), dur: None, instrument: inst, staff: i };
+        let hand = Hand { prev: inst.map_or(Pitch::new(6, 0, 4), |x| x.reference_pitch(i)), begins: Some(Frac::ZERO), clef: None, opening: None, dur: None, instrument: inst, staff: i };
         // A part's own keys are written in its first staff.
         w.staff(out, st, hand, if i == 0 { &own_keys } else { &[] }, indent);
         for v in &st.lyrics {
@@ -690,15 +710,19 @@ impl Writer<'_> {
             } else {
                 let pad = " ".repeat(indent);
                 let _ = write!(out, "{pad}#voices");
-                let from = hand;
+                let mut from = hand;
                 let playing = (0..st.voices.len()).filter(|&v| v == 0 || (b..b + run).any(|i| !of(v, i).is_empty()));
                 for v in playing {
-                    let mut own = Hand { dur: None, ..from };
+                    let mut own = Hand { dur: None, opening: None, ..from };
                     let music: Vec<&Vec<Item>> = (b..b + run).map(|i| of(v, i)).collect();
                     let _ = writeln!(out, "[");
                     let chunks = self.voice(&music, b, &mut own, if v == 0 { keys } else { &[] }, "S");
                     wrap(out, &chunks, indent + 2);
                     let _ = write!(out, "{pad}]");
+                    // (A clef at the start of the staff is the other voices' too.)
+                    if from.begins.is_some() {
+                        from.clef = own.opening.or(from.clef);
+                    }
                     if v == 0 {
                         hand = own;
                     }
@@ -791,15 +815,21 @@ impl Writer<'_> {
                 let mut own = Hand { dur: None, ..*hand };
                 let inner: Vec<String> = notes.iter().map(|n| self.event(n, *at, &mut own)).collect();
                 // Its values are its own; the octave goes on from it.
-                hand.prev = own.prev;
+                (hand.prev, hand.begins, hand.clef) = (own.prev, own.begins, own.clef);
                 words.push(format!("{}[{}]", if *slash { "#acciaccatura" } else { "#grace" }, inner.join(" ")));
             }
-            Item::Command(c) => words.push(c.clone()),
+            Item::Command(c) => {
+                let clef = c.strip_prefix("#clef(").and_then(|c| ClefKind::parse(c.strip_suffix(')')?)).filter(|c| c.is_pitched());
+                if clef.is_some() && hand.begins == Some(*at) {
+                    (hand.clef, hand.opening) = (clef, clef);
+                }
+                words.push(c.clone())
+            }
             Item::Change { instrument, options } => {
                 let new = instruments::lookup(instrument);
                 if let (Some(old), Some(new)) = (hand.instrument, new) {
                     if reads_afresh(old, new) {
-                        hand.prev = new.reference_pitch(hand.staff);
+                        (hand.prev, hand.begins, hand.clef, hand.opening) = (new.reference_pitch(hand.staff), Some(*at), None, None);
                     }
                 }
                 hand.instrument = new.or(hand.instrument);
@@ -822,13 +852,13 @@ impl Writer<'_> {
                 if tied && !tones.is_empty() {
                     marks.push("~".into());
                 }
-                let mut prev = hand.prev;
+                let mut prev = hand.near();
                 let one = tones.len() == 1;
                 let mut names = vec![];
                 for (i, t) in tones.iter().enumerate() {
                     let mut name = name(t, key, &mut prev);
                     if i == 0 {
-                        hand.prev = prev;
+                        hand.played(prev);
                     }
                     if let Some(s) = t.string {
                         let _ = write!(name, "v{s}");

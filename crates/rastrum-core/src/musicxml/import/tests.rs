@@ -71,6 +71,20 @@ fn a_score_comes_back_as_it_was() {
 }
 
 #[test]
+fn a_staff_that_starts_with_another_clef_comes_back() {
+    for s in [
+        "#part(cello)[ #clef(tenor) c4 d e f | g1 |. ]",
+        "#part(violin)[ #clef(bass) c4 d e f | g1 |. ]",
+        "#part(piano)[ #staff[ #clef(bass) #voices[ g4 a b c ][ c,2 d ] | c1 |. ] #staff[ #clef(treble) c1 | d |. ] ]",
+        "#part(violin)[ #clef(bass) #grace[d8] c1 | R |. ]",
+    ] {
+        there_and_back(s);
+    }
+    let i = imported(&exported("#part(violin)[ #clef(bass) c4 d e f | g1 |. ]"));
+    assert_eq!(music(&i), "#clef(bass) c4 d e f | g1 |.");
+}
+
+#[test]
 fn what_is_on_the_notes_comes_back() {
     for s in [
         "#part(violin)[ c4*-p( d->) e2 fermata | #tuplet(3)[c8 d e] #tuplet(5)[c16 d e f g] c4-< d-! | #grace[d8] c1 trill |. ]",

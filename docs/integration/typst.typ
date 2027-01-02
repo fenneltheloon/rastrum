@@ -441,7 +441,8 @@ It finds:
 - `.ras` files given to them with `read("…")`, and what those include;
 - all of this in the documents it includes or imports by their path.
 
-Only what this version reports as an error and has one fix for is changed. Other errors are shown
+Only what this version reports as an error and has one fix for is changed, and the octave marks of a
+first note after a `#clef`, which is read from that clef since 0.3. Other errors are shown
 with their place in the document. Text that the document puts together as it runs
 (`"#part(violin)[" + notes + "]"`) is not found. A `.ras` file in a
 #cross-link("/guide/multi-file.typ", reference: <moving-to-a-newer-version>)[project that is pinned] to another

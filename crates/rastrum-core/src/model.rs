@@ -1732,6 +1732,9 @@ pub(crate) struct Ctx<'a> {
     /// Read pitches the old way (an unwritten accidental is natural) and
     /// suggest the key-relative spelling of each note (`rastrum migrate`).
     legacy_pitch: bool,
+    /// Place the first note of a staff the old way (from the instrument's own
+    /// clef), and suggest the octave marks that it needs now.
+    legacy_octaves: bool,
     /// Notes on a step the key alters: part label, time, step, the written
     /// accidental and the key's, where written. For `W0014`.
     spellings: Vec<Spelling>,
@@ -2214,6 +2217,45 @@ pub(crate) fn spell_semitones(semis: i32, sharps: bool) -> Pitch {
     Pitch::new(step, alter, (semis.div_euclid(12) - 1) as i8)
 }
 
+/// How long the accidental is after the letter that `text` starts with, as the
+/// parser reads it.
+fn accidental_len(text: &str) -> usize {
+    let b = text.as_bytes();
+    let mut len = 0;
+    while let Some(&c) = b.get(1 + len) {
+        let word = |i: usize| b.get(i).is_some_and(|c| c.is_ascii_alphabetic());
+        let command = c == b'#' && (word(2 + len) || b.get(2 + len) == Some(&b'<') || matches!(b.get(2 + len), Some(b'>' | b'!')) && b.get(3 + len) == Some(&b'@'));
+        if !matches!(c, b's' | b'f' | b'#' | b'x' | b'b' | b'n') || command {
+            break;
+        }
+        len += 1;
+    }
+    len
+}
+
+/// What a voice's next note is read from: the nearest of its octaves.
+#[derive(Clone, Copy, Debug)]
+struct Near {
+    /// The note before, or for the first note the middle line of the clef.
+    prev: Pitch,
+    /// The time the staff starts, or changes to an instrument that is read
+    /// afresh, until the first note after it is read. A `#clef` at that time
+    /// places that note.
+    begins: Option<Frac>,
+    /// Where the first note was read from before a `#clef` counted
+    /// (`Options::legacy_octaves`).
+    old: Pitch,
+}
+
+impl Near {
+    fn first(at: Frac, reference: Pitch) -> Near {
+        Near { prev: reference, begins: Some(at), old: reference }
+    }
+    fn note(p: Pitch) -> Near {
+        Near { prev: p, begins: None, old: p }
+    }
+}
+
 fn resolve_relative(prev: Pitch, step: u8, alter: i8, marks: i8) -> Pitch {
     let prev_d = prev.diatonic();
     let mut d = prev.octave as i32 * 7 + step as i32;
@@ -2267,7 +2309,8 @@ struct VoiceBuilder<'a, 'b> {
     tk: &'a mut TimeKeys,
     time: Frac,
     last: ast::Duration,
-    prev: Pitch,
+    /// What the next note's octave is read from.
+    near: Near,
     factor: Frac,
     voice: Voice,
     /// A chord symbol for the next event, and the rules in music it is under.
@@ -2403,7 +2446,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         if self.time.is_zero() && self.leads {
             // Before any music: the player starts on it.
             self.insts = vec![(Frac::ZERO, new)];
-            self.prev = new.reference_pitch(self.staff_index);
+            self.near = Near::first(Frac::ZERO, new.reference_pitch(self.staff_index));
         }
         if self.insts.iter().any(|i| i.0 == self.time) {
             return;
@@ -2429,16 +2472,37 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         let n = self.afresh_until(self.time);
         if n != self.read_afresh {
             self.read_afresh = n;
+            let at = self.insts.windows(2).filter(|w| w[1].0 <= self.time && reads_afresh(w[0].1, w[1].1)).last().map_or(self.time, |w| w[1].0);
             if let Some(i) = self.instrument() {
-                self.prev = i.reference_pitch(self.staff_index);
+                self.near = Near::first(at, i.reference_pitch(self.staff_index));
             }
         }
     }
+    /// What the next note is read from. The first one is read from the clef
+    /// the staff starts with, if one is written there.
+    fn near(&mut self) -> Near {
+        self.follow_instrument();
+        if let (Some(at), Some(inst)) = (self.near.begins, self.instrument()) {
+            let written = self.clef_spans.iter().any(|c| c.0 == at);
+            if let Some((_, clef)) = self.clefs.iter().find(|c| written && c.0 == at && c.1.is_pitched()) {
+                self.near.prev = inst.reference_in(*clef);
+            }
+        }
+        self.near
+    }
+
+    /// The same for a voice that starts here. (Before, it did not follow a
+    /// change of instrument at the same time.)
+    fn near_for_another(&mut self) -> Near {
+        let before = self.near;
+        let now = self.near();
+        Near { old: if before.begins == now.begins { now.old } else { before.old }, ..now }
+    }
 
     fn heads(&mut self, specs: &[ast::PitchSpec]) -> Vec<Head> {
-        self.follow_instrument();
+        let near = self.near();
         let mut heads = Vec::new();
-        let mut reference = self.prev;
+        let mut reference = if self.cx.legacy_octaves { near.old } else { near.prev };
         for (i, spec) in specs.iter().enumerate() {
             if let Some(name) = &spec.drum {
                 let lines = self.instrument().filter(|i| i.percussion).map_or(5, |i| i.staff_lines);
@@ -2454,7 +2518,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 let Some(p) = self.tab_pitch(fret, string, spec.span) else { continue };
                 reference = p;
                 if i == 0 {
-                    self.prev = p;
+                    self.near = Near::note(p);
                 }
                 let dead = fret.is_none();
                 let head = if dead { Notehead::X } else { Notehead::Normal };
@@ -2478,7 +2542,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
             let p = resolve_relative(reference, spec.step, alter, spec.octave_marks);
             reference = p;
             if i == 0 {
-                self.prev = p;
+                self.near = Near::note(p);
+                if self.cx.legacy_octaves {
+                    self.suggest_octave(spec, near.prev, p);
+                }
             }
             let bowed = self.instrument().is_some_and(|i| i.family == Family::Strings);
             if spec.string.is_some() && !self.fretted() && !bowed {
@@ -2492,22 +2559,29 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
         heads
     }
 
+    /// `rastrum migrate`: the octave marks with which a note read from `near`
+    /// is `p`, as a suggestion (`W0029`).
+    fn suggest_octave(&mut self, spec: &ast::PitchSpec, near: Pitch, p: Pitch) {
+        let (f, local) = self.cx.sources.local(spec.span.start);
+        let text = &f.text[local..];
+        let after = 1 + accidental_len(text);
+        let start = after + text[after..].bytes().take_while(|b| matches!(b, b'!' | b'?')).count();
+        let end = start + text[start..].bytes().take_while(|b| matches!(b, b'\'' | b',')).count();
+        let marks = (p.diatonic() - resolve_relative(near, spec.step, 0, 0).diatonic()) / 7;
+        let new = if marks < 0 { "," } else { "'" }.repeat(marks.unsigned_abs() as usize);
+        // Given even when nothing changes, so that `rastrum migrate` sees
+        // every place a note in a variable is played.
+        let new = if marks == spec.octave_marks as i32 { text[start..end].to_string() } else { new };
+        let span = Span { start: spec.span.start + start, end: spec.span.start + end };
+        self.cx.warn(spec.span, "first note placed from the instrument's clef").code(W0029).suggest(span, new.clone(), format!("write `{}{new}`", &text[..start]));
+    }
+
     /// `rastrum migrate`: the key-relative spelling of a note written with
     /// the old absolute accidentals, as a suggestion (`W0015`).
     fn suggest_spelling(&mut self, spec: &ast::PitchSpec, old: i8, key_alter: i8) {
         let (f, local) = self.cx.sources.local(spec.span.start);
         let text = &f.text[local..];
-        // The letter, then the accidental as the parser read it.
-        let b = text.as_bytes();
-        let mut len = 0;
-        while let Some(&c) = b.get(1 + len) {
-            let word = |i: usize| b.get(i).is_some_and(|c| c.is_ascii_alphabetic());
-            let command = c == b'#' && (word(2 + len) || b.get(2 + len) == Some(&b'<') || matches!(b.get(2 + len), Some(b'>' | b'!')) && b.get(3 + len) == Some(&b'@'));
-            if !matches!(c, b's' | b'f' | b'#' | b'x' | b'b' | b'n') || command {
-                break;
-            }
-            len += 1;
-        }
+        let len = accidental_len(text);
         let written = &text[1..1 + len];
         let natural_mark = written.contains('n');
         // As it was written, if it was.
@@ -3370,7 +3444,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     // A block that is only `#dynamics[ … ]` lines is a dynamics
                     // voice; of the others, the first goes on in this voice and
                     // the rest start here.
-                    let (at, prev) = (self.time, self.prev);
+                    let (at, near) = (self.time, self.near_for_another());
                     let only_lines = |v: &Vec<Item>| !v.is_empty() && v.iter().all(|i| matches!(i, Item::DynamicsLine { .. } | Item::ChordsLine { .. }));
                     let (lines, music): (Vec<&Vec<Item>>, Vec<&Vec<Item>>) = voices.iter().partition(|v| only_lines(v));
                     for v in lines {
@@ -3388,7 +3462,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     // second voice is still the lower one.
                     let base = self.voice.slot.unwrap_or(0);
                     for (k, v) in music.iter().enumerate().skip(1) {
-                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), scope: self.scope(), span: *span, divisi: None, slot: base + k }, (*v).clone()));
+                        self.lines.push((Lane::Voice { at, near, look: self.look.clone(), scope: self.scope(), span: *span, divisi: None, slot: base + k }, (*v).clone()));
                     }
                     if let Some(first) = music.first() {
                         self.run(first);
@@ -3400,12 +3474,13 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     // this voice goes on as written.
                     let id = self.ossia_base + self.ossias.len();
                     self.ossias.push(OssiaSrc { start: self.time, end: self.time, spec: spec.clone(), clefs: vec![], span: *span });
-                    self.lines.push((Lane::Ossia { at: self.time, prev: self.prev, look: self.look.clone(), scope: self.scope(), span: *span, id }, items.clone()));
+                    let near = self.near_for_another();
+                    self.lines.push((Lane::Ossia { at: self.time, near, look: self.look.clone(), scope: self.scope(), span: *span, id }, items.clone()));
                 }
                 Item::Divisi { spec, divisions, span } => {
                     // Each division after the first is a voice from here; the
                     // first goes on in this voice, as with `#voices`.
-                    let (at, prev) = (self.time, self.prev);
+                    let (at, near) = (self.time, self.near_for_another());
                     let own = self.main_lane && self.divisi_depth == 0;
                     if !own {
                         self.cx.warn(*span, "a divisi inside another divisi or a further voice is drawn as voices").code(W0021).help("write the divisions of a section in one `#divisi` in its own music");
@@ -3413,7 +3488,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     let id = self.divisi_base + self.divisi.len();
                     let base = self.voice.slot.unwrap_or(0);
                     for (k, v) in divisions.iter().enumerate().skip(1) {
-                        self.lines.push((Lane::Voice { at, prev, look: self.look.clone(), scope: self.scope(), span: *span, divisi: own.then_some((id, k)), slot: base + k }, v.clone()));
+                        self.lines.push((Lane::Voice { at, near, look: self.look.clone(), scope: self.scope(), span: *span, divisi: own.then_some((id, k)), slot: base + k }, v.clone()));
                     }
                     if own {
                         // Reserve the passage's number before reading the first
@@ -3797,11 +3872,11 @@ enum Lane {
     /// One of the staff's own voices.
     Main,
     /// A voice of `#voices[ … ][ … ]` after the first, from time `at`, its
-    /// relative pitches continuing from `prev`; or a division of a
+    /// relative pitches continuing from `near`; or a division of a
     /// `#divisi` after the first (`divisi`: the passage and division).
-    Voice { at: Frac, prev: Pitch, look: ast::Look, scope: u32, span: Span, divisi: Option<(usize, usize)>, slot: usize },
+    Voice { at: Frac, near: Near, look: ast::Look, scope: u32, span: Span, divisi: Option<(usize, usize)>, slot: usize },
     /// The music of an `#ossia` from time `at` (its number in the staff).
-    Ossia { at: Frac, prev: Pitch, look: ast::Look, scope: u32, span: Span, id: usize },
+    Ossia { at: Frac, near: Near, look: ast::Look, scope: u32, span: Span, id: usize },
     /// A `#dynamics[ … ]` line from time `at`.
     Dynamics { at: Frac, place: ast::DynPlace, span: Span },
     /// A `#chords[ … ]`, `#numerals[ … ]` or `#figured-bass[ … ]` line from
@@ -3854,7 +3929,7 @@ fn new_builder<'a, 'b>(cx: &'a mut Ctx<'b>, tl: &'a mut Timeline, tk: &'a mut Ti
         tk,
         time: Frac::ZERO,
         last: ast::Duration { log: 3, dots: 0 },
-        prev: reference,
+        near: Near::first(Frac::ZERO, reference),
         factor: Frac::int(1),
         voice: Voice::default(),
         pending_symbol: None,
@@ -4259,7 +4334,7 @@ fn uses_free_time(doc: &ast::Document) -> bool {
 /// `order` is the order to read the parts in, the one that sets the pulse first.
 fn survey(sources: &Sources, doc: &ast::Document, order: &[usize], base: &TimeKeys, align: Option<Align>, tl: &mut Timeline) -> Vec<Vec<Frac>> {
     let mut scratch = vec![];
-    let mut cx = Ctx { sources, diags: &mut scratch, part_score: false, handles: vec![], legacy_pitch: false, spellings: vec![] };
+    let mut cx = Ctx { sources, diags: &mut scratch, part_score: false, handles: vec![], legacy_pitch: false, legacy_octaves: false, spellings: vec![] };
     let mut barlines: Vec<Vec<Frac>> = vec![vec![]; doc.parts.len()];
     let (mut cadenzas, mut free_bars, mut end): (Vec<Cadenza>, Vec<Frac>, Frac) = (vec![], vec![], Frac::ZERO);
     for _ in 0..200 {
@@ -5355,6 +5430,76 @@ mod tests {
             s.staves[0].voices[0].events.iter().map(|e| (e.heads[0].pitch, e.heads[0].force)).collect::<Vec<_>>()
         };
         assert_eq!(old(src), new(&out));
+    }
+
+    /// The pitches of every note, by staff and voice.
+    fn octaves(src: &str, opts: &Options) -> Vec<Vec<i32>> {
+        let (doc, mut diags, sources) = crate::parser::parse(src);
+        let s = build(&sources, &doc, opts, &Style::default(), &mut diags);
+        assert!(!diags.iter().any(|d| d.is_error()), "{src}: {diags:?}");
+        s.staves.iter().flat_map(|s| &s.voices).map(|v| v.events.iter().filter_map(|e| e.heads.first()).map(|h| h.pitch.diatonic()).collect()).collect()
+    }
+
+    #[test]
+    fn the_first_note_is_read_from_the_clef_the_staff_starts_with() {
+        let first = |src: &str| octaves(src, &Options::default()).iter().filter_map(|v| v.first().copied()).collect::<Vec<_>>();
+        // c is 28 on middle C, 21 and 35 an octave from it.
+        for (src, want) in [
+            ("#part(cello)[ c1 ]", vec![21]),
+            ("#part(cello)[ #clef(treble) c1 ]", vec![35]),
+            ("#part(cello)[ #clef(tenor) c1 ]", vec![28]),
+            ("#part(violin)[ #clef(bass) c1 | #clef(treble) c1 ]", vec![21]),
+            // Wherever it is among the settings, and from a variable.
+            ("#part(cello)[ #meter(4/4) #key(g, major) #clef(treble) #tempo(4=60) c1 ]", vec![35]),
+            ("#let start = [ #clef(treble) ]\n#part(cello)[ #start c1 ]", vec![35]),
+            // The staff's own clef, and a clef later on, change nothing.
+            ("#part(cello)[ #clef(auto) c1 ]", vec![21]),
+            ("#part(cello)[ r1 | #clef(treble) c1 ]", vec![21]),
+            ("#part(cello)[ c2 #clef(treble) c2 ]", vec![21]),
+            // It gives no pitch.
+            ("#part(violin)[ #clef(percussion) c1 ]", vec![35]),
+            // Each staff has its own, and its voices share it.
+            ("#part(piano)[ #staff[ #clef(bass) c1 ] #staff[ #clef(treble) c1 ] ]", vec![21, 35]),
+            ("#part(piano)[ #staff[ #clef(bass) #voices[ c1 ][ e1 ] ] #staff[ c1 ] ]", vec![21, 23, 21]),
+            ("#part(piano)[ #staff[ #voices[ #clef(bass) c1 ][ e1 ] ] #staff[ c1 ] ]", vec![21, 23, 21]),
+            // At sounding pitch: a guitar sounds an octave lower.
+            ("#part(guitar)[ c1 ]", vec![28, 28]),
+            ("#part(bass-clarinet)[ #clef(bass) c1 ]", vec![14]),
+            // A staff added to an instrument with one.
+            ("#part(double-bass)[ #staff[ c1 ] #staff[ c1 ] ]", vec![14, 14]),
+        ] {
+            assert_eq!(first(src), want, "{src}");
+        }
+        // After a change to an instrument that is read afresh, as at the start.
+        let after = |src: &str| octaves(src, &Options::default()).iter().filter_map(|v| v.last().copied()).collect::<Vec<_>>();
+        assert_eq!(after("#part(drumset)[ sn1 | r1 | #instrument-change(vibraphone) #clef(bass) c1 ]"), [35, 21], "the snare's place, then c");
+    }
+
+    #[test]
+    fn migrate_keeps_the_octave_of_a_first_note() {
+        let old = Options { legacy_octaves: true, ..Default::default() };
+        let drop = |src: &str| -> Vec<(usize, usize, String)> {
+            let out = crate::engrave(src, &old).unwrap();
+            let mut s: Vec<_> = out.diagnostics.iter().filter(|d| d.code == W0029).map(|d| &d.suggestions[0]).map(|s| (s.start, s.end, s.replacement.clone())).collect();
+            s.sort();
+            s.dedup();
+            s
+        };
+        for (src, want) in [
+            ("#part(cello)[ #clef(tenor) cs'4v1 d | c1 ]", "#part(cello)[ #clef(tenor) cs4v1 d | c1 ]"),
+            ("#part(cello)[ #clef(treble) c4 d ]", "#part(cello)[ #clef(treble) c,,4 d ]"),
+            ("#part(violin)[ #clef(bass) <c!,, e g>4 d ]", "#part(violin)[ #clef(bass) <c! e g>4 d ]"),
+            ("#part(piano)[ #staff[ #clef(bass) #voices[ f#1 ][ e1 ] ] #staff[ c1 ] ]", "#part(piano)[ #staff[ #clef(bass) #voices[ f#'1 ][ e''1 ] ] #staff[ c1 ] ]"),
+            ("#part(double-bass)[ #staff[ c1 ] #staff[ c1 ] ]", "#part(double-bass)[ #staff[ c1 ] #staff[ c'1 ] ]"),
+            ("#part(cello)[ #clef(bass) c4 d | #clef(treble) c1 ]", "#part(cello)[ #clef(bass) c4 d | #clef(treble) c1 ]"),
+        ] {
+            let mut now = src.to_string();
+            for (s, e, r) in drop(src).into_iter().rev() {
+                now.replace_range(s..e, &r);
+            }
+            assert_eq!(now, want);
+            assert_eq!(octaves(&now, &Options::default()), octaves(src, &old), "{now}");
+        }
     }
 
     #[test]

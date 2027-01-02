@@ -218,7 +218,7 @@ label says so.
 <reading-the-notes-after-a-change>
 After a change between drums and pitches, or to an instrument with another
 number of staves, the first note is read as at the start of a part: near the
-middle line of the new instrument's clef. Drum names are those of the new
+middle line of the new instrument's clef, or of a `#clef` written with the change. Drum names are those of the new
 instrument's staff.
 
 #cross-link("/guide/clefs.typ")[Clefs and octave lines] are chosen for the instrument in

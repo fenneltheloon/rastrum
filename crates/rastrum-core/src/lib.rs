@@ -135,6 +135,12 @@ pub struct Options {
     /// Used by `rastrum migrate`.
     #[serde(skip)]
     pub legacy_pitch: bool,
+    /// Place the first note of every staff the old way, from the instrument's
+    /// own clef whatever `#clef` the staff starts with, and report the octave
+    /// marks that it needs now as a `W0029` suggestion. Used by
+    /// `rastrum migrate`.
+    #[serde(skip)]
+    pub legacy_octaves: bool,
     /// Where to divide bars too wide for a system (from a first layout's
     /// [`Output::long_bars`]): system breaks inside those bars.
     #[serde(skip)]
@@ -281,6 +287,7 @@ impl Default for Options {
             tacet_staves: vec![],
             music_font: None,
             legacy_pitch: false,
+            legacy_octaves: false,
             split_bars: vec![],
             text_extents: Default::default(),
         }

@@ -153,8 +153,16 @@ lower. Write several for larger jumps (`c''`, `g,,`):
 #part(violin)[ c4 c' c, c | g g' g,, g' ]
 ```
 
-The first note of each staff is placed relative to the middle line of the
-instrument's clef: B4 for treble clef, D3 for bass clef, C4 for alto clef.
+The first note of each staff is placed relative to the middle line of the clef the staff
+starts with: B4 for treble clef, D3 for bass clef, C4 for alto clef. That is the instrument's own
+clef, or the one of a `#clef` before the first note and any rest:
+
+```rastrum
+#part(cello)[ c4 d e f | g1 ]
+#part(cello2)[ #clef(tenor) c4 d e f | g1 ]
+```
+
+A `#clef` later in the music changes no pitches.
 Chords count from their first note, and the next note counts from the chord's
 first note.
 

@@ -38,6 +38,12 @@ pub struct ClefInfo {
 }
 
 impl ClefKind {
+    /// Whether the clef shows which notes the lines are, so that the first
+    /// note of a staff that starts with it is placed from it.
+    pub fn is_pitched(self) -> bool {
+        !matches!(self, ClefKind::Percussion | ClefKind::Tab)
+    }
+
     /// Every clef `#clef` takes, by the name the documentation uses.
     pub const NAMES: &'static [(&'static str, ClefKind)] = &[
         ("treble", ClefKind::Treble),
@@ -203,7 +209,10 @@ impl Instrument {
     /// Sounding pitch at the middle line of the given staff; used as the
     /// starting reference for relative octave entry.
     pub fn reference_pitch(&self, staff: usize) -> Pitch {
-        let clef = self.clefs[staff.min(self.clefs.len() - 1)];
+        self.reference_in(self.clefs[staff.min(self.clefs.len() - 1)])
+    }
+    /// The same for a staff that starts with another clef.
+    pub fn reference_in(&self, clef: ClefKind) -> Pitch {
         let written = Pitch::from_diatonic(clef.info().middle, 0);
         let p = written.transpose(self.transposition);
         Pitch::from_diatonic(p.diatonic(), 0)
