@@ -6546,7 +6546,8 @@ impl<'a> Engraver<'a> {
         // fit the music, which go for every voice on the staff.
         // Octaves, first and last event, and whether the line comes from the
         // system before and goes on in the next.
-        let mut brackets: Vec<(i8, (usize, usize), (usize, usize), (bool, bool), Option<&Tweak>, (usize, usize))> = vec![];
+        type Bracket<'a> = (i8, (usize, usize), (usize, usize), (bool, bool), Option<&'a Tweak>, (usize, usize));
+        let mut brackets: Vec<Bracket> = vec![];
         for (vi, v) in st.voices.iter().enumerate() {
             let written = |e: &crate::model::Event| e.ottava != 0 && e.ottava_by_hand == Some(true);
             let shown = |e: &crate::model::Event| written(e) && in_sys(e.measure);
