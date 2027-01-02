@@ -612,7 +612,14 @@
   let body = text(..args, rule-fn(t.role)(inner))
   // The lines of a registration, which rules can set apart. In a box, since
   // paragraph settings would part it from the text it is measured next to.
-  if t.role == "registration" { box({ set par(leading: 0.5em); body }) } else { body }
+  if t.role == "registration" { return box({ set par(leading: 0.5em); body }) }
+  // Those of a staff or system text, lined up where it is anchored. In a box
+  // too, whose baseline is that of its first line, as the engraver counts.
+  if t.role in ("expression", "system-text") {
+    let side = (start: left, middle: center, end: right).at(t.at("anchor", default: "start"))
+    return box({ set align(side); set text(overhang: false); body })
+  }
+  body
 }
 
 #let _text-item(t, sp, ..options) = {

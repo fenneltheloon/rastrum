@@ -870,3 +870,37 @@ Harmonics
           (note)))
       (note)
       (word))))
+
+========================================
+Texts at barlines
+========================================
+
+#part(violin)[ c4 :|#markup[Fine] d |.^"Fine" e ||_#markup[Fine] ]
+
+----------------------------------------
+
+(source_file
+  (command
+    (command_name)
+    (arguments
+      (word))
+    (body
+      (note)
+      (barline)
+      (command
+        (command_name)
+        (body
+          (word)))
+      (note)
+      (barline)
+      (attachment
+        (articulation))
+      (string)
+      (note)
+      (barline)
+      (attachment
+        (articulation))
+      (command
+        (command_name)
+        (body
+          (word))))))

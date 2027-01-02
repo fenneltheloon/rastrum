@@ -444,7 +444,7 @@
       "patterns": [
         {
           "comment": "A command glued to the note or command before it (`c4#p`, `f#text[x]`) is an error: they need a space.",
-          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(#(?:attacca|ending|finger|fingering|manual|mark|markup|pedals|rehearsal|stops|tempo|text|volta))(?=[(\\[])",
+          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(?!(?<=\\|[.!])#(?:markup|text)[(\\[])(#(?:attacca|ending|finger|fingering|manual|mark|markup|pedals|rehearsal|stops|tempo|text|volta))(?=[(\\[])",
           "beginCaptures": {"1": {"name": "invalid.illegal.missing-space.rastrum"}},
           "end": "(?<=\\])|(?<=\\))(?!\\[)",
           "patterns": [{"include": "#arguments"}, {"include": "#content"}]

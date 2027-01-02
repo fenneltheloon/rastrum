@@ -26,7 +26,7 @@
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 
-use super::{notes_under, Around, BeamGroup, ChordDrawn, Engraver, Shape, SystemPlan, Unit, WholeVoice};
+use super::{mark_measure, notes_under, Around, BeamGroup, ChordDrawn, Engraver, Shape, SystemPlan, Unit, WholeVoice};
 use crate::instruments::ClefKind;
 use crate::model::{CondensedGroup, Event, Part, Score, Staff, StaffSources, Voice};
 use crate::pitch::Frac;
@@ -334,7 +334,7 @@ impl<'a> Engraver<'a> {
         slice.unit_of_measure = (base..base + slice.score.measures.len()).map(|m| self.unit_of_measure[m].clamp(plan.units.start, plan.units.end) - plan.units.start).collect();
 
         let mut origin = Origin { measure: base, marks: vec![], chords: vec![], voices: vec![] };
-        (slice.score.marks, origin.marks) = keep(&s.marks, |_, m| w.has(s.measure_at(m.0)).then(|| m.clone()));
+        (slice.score.marks, origin.marks) = keep(&s.marks, |_, m| w.has(mark_measure(s, m)).then(|| m.clone()));
         (slice.score.chords, origin.chords) = keep(&s.chords, |_, c| w.has(s.measure_at(c.0)).then(|| c.clone()));
         slice.score.chord_scopes = origin.chords.iter().map(|&n| s.chord_scopes.get(n).copied().unwrap_or(0)).collect();
         slice.score.chord_kinds = origin.chords.iter().map(|&n| s.chord_kinds[n]).collect();
