@@ -710,7 +710,7 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
     Some((d, o))
 }
 
-/// Resolve the effective style: defaults, then the score's `style` blocks,
+/// Resolve the effective style: defaults, then those of the music font, then the score's `style` blocks,
 /// then the host's overrides. Problems become warnings.
 pub fn resolve_style(doc: &ast::Document, sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) -> Style {
     let mut layer = serde_json::Map::new();
@@ -725,6 +725,11 @@ pub fn resolve_style(doc: &ast::Document, sources: &Sources, opts: &Options, dia
     let layer = serde_json::Value::Object(layer);
     let base = if opts.document_fonts { serde_json::json!({ "text": { "font": "", "tab-font": "" } }) } else { serde_json::Value::Null };
     let (mut style, mut problems) = Style::resolve(&[&base, &layer, &opts.style]);
+    let font = music_font(opts);
+    if style.music.use_font_defaults && !font.recommended.is_empty() {
+        let recommended = font.recommended.iter().map(|(k, v)| (k.to_string(), (*v).into())).collect();
+        (style, problems) = Style::resolve(&[&serde_json::Value::Object(recommended), &base, &layer, &opts.style]);
+    }
     // The template this output is engraved with, for the layout and the host.
     if opts.is_part_score() {
         style.layout.template = "parts".into();
