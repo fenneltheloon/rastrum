@@ -8088,7 +8088,7 @@ mod tests {
         ("vline", "<c e g>4 #vline(@) d2."),
         ("key", "#key(D, @) c1"),
         ("meter", "#meter(3/4, @) c2."),
-        ("clef", "#clef(bass, @) c1"),
+        ("clef", "#clef(bass, @) c''1"),
         ("tempo", "#tempo(4=96, @)[Allegro] c1"),
         ("barline", "c1 #barline(double, @) c1"),
         ("bar-number", "c1 | #bar-number(show: true, @) c1"),

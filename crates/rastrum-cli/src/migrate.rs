@@ -9,6 +9,8 @@
 //! - A Typst package that the score uses and that fails in this version's
 //!   Typst gets its newest version for it, if the score works with that.
 //!   Other packages keep the version the project asks for.
+//! - In a score for a version in which a `#clef` at the start of a staff did not
+//!   place its first note, that note gets the octave marks it needs now.
 //!
 //! Scores from before any version, when a note without an accidental was natural
 //! whatever the key, get the notes that mean the same now ([`old_notes`]).
@@ -228,7 +230,7 @@ pub fn command(args: &Args) -> Result<(), String> {
         // (A project that is pinned to a version is newer than the old notes.)
         _ => {
             let mut changes = Changes::default();
-            if let Err(errors) = old_notes(&[Score::File(input.to_path_buf())], &args.style, &mut changes)? {
+            if let Err(errors) = old_notes(&[Score::File(input.to_path_buf())], true, &args.style, &mut changes)? {
                 eprintln!("{}\n", errors.trim_end());
                 return Err("fix these errors first: nothing was changed".into());
             }
@@ -299,6 +301,7 @@ fn document(args: &Args, path: &Path) -> Result<(), String> {
     if let Some(i) = imports(&text).into_iter().find(|i| rastrum(i) && versions::newer(&i.version)) {
         return Err(format!("{} is for Rastrum {}, and this is {own}: only a newer version can migrate it", path.display(), i.version));
     }
+    let before = args.old_notes || imports(&text).iter().any(|i| rastrum(i) && own_clefs(&i.version));
     let files = documents(path);
     let (scores, others) = scores(&files, None);
     for (p, pin) in &others {
@@ -310,7 +313,7 @@ fn document(args: &Args, path: &Path) -> Result<(), String> {
     }
     crate::fonts::configure_project(args.font_config());
     let left = match fix_all(&scores, &mut changes)? {
-        None if args.old_notes => old_notes(&scores, &Default::default(), &mut changes)?.err(),
+        None if before => old_notes(&scores, args.old_notes, &Default::default(), &mut changes)?.err(),
         left => left,
     };
     changes.write(&here(), args.dry_run)?;
@@ -356,11 +359,21 @@ pub fn run(args: &Args, config: &Path, pin: &str) -> Result<(), String> {
     let main = Score::File(args.input.clone().ok_or("missing input file")?);
     let left = fix(&main, &args.style, &mut changes).and_then(|left| match left {
         Some(l) => Ok(Some(l)),
+        None if own_clefs(pin) => match old_notes(std::slice::from_ref(&main), false, &args.style, &mut changes)? {
+            Err(l) => Ok(Some(l)),
+            Ok(_) => packages(args, &files, &mut changes),
+        },
         None => packages(args, &files, &mut changes),
     });
     let typst: Vec<PathBuf> = files.iter().filter(|f| f.extension().is_some_and(|e| e == "typ")).cloned().collect();
     let left = left.and_then(|left| {
-        let more = fix_all(&scores(&typst, Some(&config)).0, &mut changes)?;
+        let scores = scores(&typst, Some(&config)).0;
+        let mut more = fix_all(&scores, &mut changes)?;
+        if more.is_none() && own_clefs(pin) {
+            // (The main score is done.)
+            let others: Vec<Score> = scores.into_iter().filter(|s| !matches!(s, Score::File(p) if same_file(p, &canonical(args.input.as_deref().unwrap_or(p))))).collect();
+            more = old_notes(&others, false, &Default::default(), &mut changes)?.err();
+        }
         Ok(left.into_iter().chain(more).reduce(|a, b| format!("{a}\n{b}")))
     });
     crate::QUIET.store(loud, Ordering::Relaxed);
@@ -430,21 +443,36 @@ fn fix_all(scores: &[Score], changes: &mut Changes) -> Result<Option<String>, St
     Ok((!left.is_empty()).then(|| left.join("\n")))
 }
 
-/// Read scores the old way, when a note without an accidental was natural
-/// whatever the key, and rewrite every note so that it means the same now that
-/// note names follow the key signature. Returns how many changed, or the
-/// errors for which nothing was.
-fn old_notes(scores: &[Score], style: &serde_json::Map<String, Value>, changes: &mut Changes) -> Result<Result<usize, String>, String> {
+/// Whether the first note of a staff was placed from the instrument's own clef,
+/// whatever `#clef` the staff starts with, in the version of a pin: up to 0.2.
+fn own_clefs(pin: &str) -> bool {
+    let n: Vec<u64> = pin.split('.').map_while(|n| n.parse().ok()).collect();
+    !versions::matches(pin, versions::OWN) && n[..] < [0, 3][..]
+}
+
+/// What of a note is rewritten: its accidental, or its octave marks. (In the
+/// order they are written.)
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Of {
+    Accidental,
+    Octave,
+}
+
+/// Read scores the old way and rewrite the notes so that they mean the same
+/// now. The first note of a staff was placed from the instrument's own clef;
+/// with `names`, a note without an accidental was natural whatever the key.
+/// Returns how many changed, or the errors for which nothing was.
+fn old_notes(scores: &[Score], names: bool, style: &serde_json::Map<String, Value>, changes: &mut Changes) -> Result<Result<usize, String>, String> {
     // File and bytes → the spellings for each key the note is played in, and
     // the one that means the same in every key. Of all scores together: two
     // may include the same file.
-    let mut notes: BTreeMap<(PathBuf, usize, usize), (Vec<String>, String)> = Default::default();
+    let mut notes: BTreeMap<(PathBuf, usize, usize, Of), (Vec<String>, Option<String>)> = Default::default();
     for score in scores {
         let open = score.open()?;
         // Both the score and the part-score template, so music only in part
         // scores is converted too.
         for template in [None, Some("parts".to_string())] {
-            let opts = Options { legacy_pitch: true, template, style: Value::Object(style.clone()), ..Default::default() };
+            let opts = Options { legacy_pitch: names, legacy_octaves: true, template, style: Value::Object(style.clone()), ..Default::default() };
             let diags = match open.project.engrave(&opts) {
                 Ok(out) => out.diagnostics,
                 Err(d) => d,
@@ -453,35 +481,51 @@ fn old_notes(scores: &[Score], style: &serde_json::Map<String, Value>, changes: 
             if !errors.is_empty() {
                 return Ok(Err(open.shown(&errors)));
             }
-            for d in diags.iter().filter(|d| d.code == rastrum_core::codes::W0015) {
-                let [here, anywhere] = &d.suggestions[..] else { continue };
-                let e = notes.entry((open.path(&here.file), here.start, here.end)).or_insert_with(|| (vec![], anywhere.replacement.clone()));
+            for d in &diags {
+                let (of, here, anywhere) = match (d.code, &d.suggestions[..]) {
+                    (rastrum_core::codes::W0015, [here, anywhere]) => (Of::Accidental, here, Some(anywhere.replacement.clone())),
+                    (rastrum_core::codes::W0029, [here]) => (Of::Octave, here, None),
+                    _ => continue,
+                };
+                let e = notes.entry((open.path(&here.file), here.start, here.end, of)).or_insert_with(|| (vec![], anywhere));
                 if !e.0.contains(&here.replacement) {
                     e.0.push(here.replacement.clone());
                 }
             }
         }
     }
-    let mut by_file: BTreeMap<PathBuf, Vec<(Range<usize>, String)>> = Default::default();
-    for ((f, s, e), (here, anywhere)) in notes {
+    let mut by_file: BTreeMap<PathBuf, Vec<(Range<usize>, Of, String)>> = Default::default();
+    let shown_from = self::here();
+    for ((f, s, e, of), (here, anywhere)) in notes {
         // A note played in several keys (in a variable) that would be
         // spelled differently in each keeps its accidental written out.
-        let new = if here.len() == 1 { here[0].clone() } else { anywhere };
-        by_file.entry(f).or_default().push((s..e, new));
+        let new = match (&here[..], anywhere) {
+            ([one], _) => one.clone(),
+            (_, Some(anywhere)) => anywhere,
+            // No octave marks are right everywhere it is played.
+            _ => {
+                let line = changes.text(&f).map_or(1, |t| t[..s.min(t.len())].matches('\n').count() + 1);
+                eprintln!("note: {} line {line}: this note starts several staves, and needs other octave marks in each now that a `#clef` before it counts: correct them by hand", f.strip_prefix(&shown_from).unwrap_or(&f).display());
+                continue;
+            }
+        };
+        by_file.entry(f).or_default().push((s..e, of, new));
     }
     let mut count = 0;
     for (path, list) in by_file {
         let Some(mut text) = changes.text(&path) else { continue };
-        let mut n = 0;
-        for (at, new) in list.into_iter().rev() {
+        let (mut n, mut octaves) = (0, 0);
+        for (at, of, new) in list.into_iter().rev() {
             if text.get(at.clone()).is_some_and(|old| old != new) {
                 text.replace_range(at, &new);
-                n += 1;
+                *(if of == Of::Octave { &mut octaves } else { &mut n }) += 1;
             }
         }
-        if n > 0 {
-            changes.set(&path, text, format!("{n} {} to follow the key", if n == 1 { "note" } else { "notes" }));
-            count += n;
+        for (n, what) in [(n, "to follow the key"), (octaves, "placed from the `#clef` before")] {
+            if n > 0 {
+                changes.set(&path, text.clone(), format!("{n} {} {what}", if n == 1 { "note" } else { "notes" }));
+                count += n;
+            }
         }
     }
     Ok(Ok(count))
@@ -681,6 +725,25 @@ mod tests {
         let lines = read("doc.typ");
         assert!(lines.starts_with("```rastrum #key(d, major) #part(violin)[ fn4 f fn! g |"), "{lines}");
         assert!(lines.contains("#part(viola)[ f4 f#"), "{lines}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn first_notes_keep_their_octave() {
+        // `own` starts two staves, which now need different marks.
+        let score = "#let own = [ c1 ]\n#part(cello)[ #clef(treble) c1 | d ]\n#part(cello2)[ #own ]\n#part(cello3)[ #clef(treble) #own ]";
+        let now = score.replace("c1 | d", "c,,1 | d");
+        let notes = format!("#import \"@preview/rastrum:0.0.9\": score\n```rastrum {score}```");
+        let dir = folder("migrate-first", &[("rastrum.toml", "[project]\nmain = \"s.ras\"\nrastrum = \"0.0.9\""), ("s.ras", score), ("notes.typ", &notes), ("own/alone.typ", &notes)]);
+        let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+        for _ in 0..2 {
+            // (The second time, it is for this version already.)
+            migrate(dir.join("s.ras"), &[]).unwrap();
+            migrate(dir.join("own/alone.typ"), &[]).unwrap();
+            assert_eq!(read("s.ras"), now);
+            assert!(read("notes.typ").contains(&now) && read("own/alone.typ").contains(&now));
+        }
+        assert!(own_clefs("0.1.0") && own_clefs("0.0") && !own_clefs("0.3") && !own_clefs("1.0.0"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

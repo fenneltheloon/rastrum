@@ -537,7 +537,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         "Time signature from this point. Inside a part it affects that part only (staves may have different meters); at the top level or in `#global[ … ]` it affects every part.",
         "#meter(3/4) c4 d e | #meter(6/8) c8 d e f g a")
         .params(&[req("meter", "n/d | a+b/d | common | cut | none", "`3/4`, `6/8`, additive `2+2+3/8`, or the symbols `common` (C) and `cut` (¢). `none` is free meter: each bar lasts to the next written barline.")]).object(),
-    C::new(&["clef"], "Structure", Here, "Clef change. Until the first one, the clef is chosen to fit the music, among those the instrument's players read; a written clef holds until the next, or `#clef(auto)`.", "c4 d e f | #clef(bass) c,4 b a g")
+    C::new(&["clef"], "Structure", Here, "Clef change. Until the first one, the clef is chosen to fit the music, among those the instrument's players read; a written clef holds until the next, or `#clef(auto)`. At the start of a staff, it also places the first note: in the octave nearest the clef's middle line.", "c4 d e f | #clef(bass) c,4 b a g")
         .params(&[req("name", "clef", "treble, bass, alto, tenor, soprano, mezzosoprano, baritone, treble_8, treble^8, treble^15, bass_8, bass^8, percussion; or `auto`, to have the clef chosen to fit the music again.")]).object(),
     C::new(&["tempo"], "Structure", Anywhere, "Tempo mark: text, a metronome mark or both.",
         "#tempo(4=72)[Andante] c4 d e f | #tempo(4=60, parens: true)[Meno mosso] g1")

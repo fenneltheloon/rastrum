@@ -49,7 +49,7 @@ instruments, such as a bass clarinet, may also use the bass clef. Music with
 the clef chosen again from there:
 
 ```rastrum
-#part(cello)[ #clef(tenor) c'4 d e f | #clef(treble) d e f g | #clef(auto) c,,2 e | g1 ]
+#part(cello)[ #clef(tenor) c4 d e f | #clef(treble) d e f g | #clef(auto) c,,2 e | g1 ]
 ```
 
 Available clefs: `treble`, `bass`, `alto`, `tenor`, `soprano`, `mezzosoprano`,
@@ -60,8 +60,9 @@ A clef change in the middle of a system is drawn smaller, before the barline or
 note where it applies. That holds for every clef, including percussion and the
 octave clefs, which have no smaller form in the music font and are scaled down. At a barline it sits in the space the bar before leaves
 for it, clear of the barline. A change at the start of a system
-is also shown at the end of the system before. Pitches are unaffected: clefs change only how notes are
-written. After a change inside a bar, an accidental is printed again for a note
+is also shown at the end of the system before. Pitches are unaffected: a clef change is only in how notes are
+written. Only a `#clef` at the very start of a staff counts for the octave of its
+#cross-link("/guide/pitch.typ")[first note]. After a change inside a bar, an accidental is printed again for a note
 altered before it.
 
 = Ottava lines
