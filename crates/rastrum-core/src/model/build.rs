@@ -1274,6 +1274,25 @@ fn whole(input: &WholeInput) -> Whole {
         // What it holds follows from what this score is built from.
         (hash128(&(key, "cued")), build_whole(sources, doc, &full_opts, &full_style, keys, false))
     });
+    // A lead sheet whose melody has no chord symbols takes the accompaniment's.
+    let chords_of = |staves: &mut dyn Iterator<Item = &Staff>| -> Vec<(Frac, String, Span, u32)> {
+        let lines = staves.flat_map(|st| &st.voices).filter(|v| v.chords.is_some() && v.symbols == SymbolKind::Chords);
+        let mut v: Vec<_> = lines.flat_map(|v| &v.events).filter_map(|e| Some((e.time, e.chord_symbol.clone()?, e.chord_span, e.chord_scope))).collect();
+        v.sort_by_key(|c| c.0);
+        v.dedup_by_key(|c| c.0);
+        v
+    };
+    if opts.is_lead_sheet() && opts.parts.is_some() && !hide_symbols[SymbolKind::Chords as usize] && !chord_kinds.contains(&SymbolKind::Chords) && chords_of(&mut settled.iter().flat_map(|p| &p.staves)).is_empty() {
+        let others = Options { parts: None, parts_by_label: false, hidden: vec![], ..opts.clone() };
+        let band = build_whole(sources, doc, &others, style, keys, false);
+        let first = (0..band.parts.len()).map(|pi| chords_of(&mut band.staves.iter().map(|s| &**s).filter(|s| s.part == pi))).find(|v| !v.is_empty());
+        for (i, (t, text, span, scope)) in first.into_iter().flatten().filter(|c| c.0 < end).enumerate() {
+            chords.insert(i, (t, text));
+            chord_kinds.insert(i, SymbolKind::Chords);
+            chord_spans.insert(i, span);
+            chord_scopes.insert(i, scope);
+        }
+    }
     let finished: Vec<Arc<PartFinished>> = settled
         .iter()
         .enumerate()

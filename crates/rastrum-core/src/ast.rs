@@ -112,6 +112,8 @@ pub enum OutputTarget {
     Parts { only: Option<Vec<(String, Span)>> },
     /// `#set part(@horn, …)`: one part score.
     Part(String, Span),
+    /// `#set lead-sheet(…)`: the lead sheet.
+    LeadSheet,
 }
 
 /// Settings for one kind of output: header fields, top-level commands and

@@ -80,7 +80,7 @@ fn analyze_in_font(src: &str, loader: Loader, opts: &Options) -> Analysis {
     if diags.iter().any(|d| d.is_error()) {
         return Analysis { diagnostics: diags, events: vec![] };
     }
-    let opts = &opts.with_template(doc);
+    let opts = &opts.for_reading(doc);
     if opts.template.as_deref() != Some("blank") {
         crate::check_no_music(doc, sources, &mut diags);
     }

@@ -525,7 +525,7 @@ contexts:
         - match: '(?<=\))'
           pop: true
         - include: arguments
-    - match: '(#show)\b[ \t]*(score|part)(?:\.(where)\([^)\n]*\))?[ \t]*(:)[ \t]*\(?[A-Za-z_][A-Za-z0-9_-]*\)?[ \t]*(=>)[ \t]*(\{)'
+    - match: '(#show)\b[ \t]*(score|part|lead-sheet)(?:\.(where)\([^)\n]*\))?[ \t]*(:)[ \t]*\(?[A-Za-z_][A-Za-z0-9_-]*\)?[ \t]*(=>)[ \t]*(\{)'
       captures:
         1: keyword.control.rastrum
         2: entity.name.type.element.rastrum

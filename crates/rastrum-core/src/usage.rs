@@ -38,7 +38,7 @@ pub const COMMANDS: &[&str] = &[
 /// What `#set` and `#show` name: elements, style groups, and `page`, `info`, ….
 pub const RULES: &[&str] = &[
     // The score as a whole.
-    "info", "page", "text", "layout", "staves", "spacing", "score", "part",
+    "info", "page", "text", "layout", "staves", "spacing", "score", "part", "lead-sheet",
     // What nearly every score has.
     "bar-numbers", "names", "instrument-name", "tempo", "lyrics", "chords", "mark", "title", "composer", "markup", "dynamics",
     "beams", "slurs", "note", "notes", "accidentals", "cautionary", "clefs", "music", "barlines", "brackets", "articulations",
@@ -61,7 +61,7 @@ pub const SETTINGS: &[&str] = &[
     "page.size", "page.orientation", "page.staff-space", "page.margin-top", "page.margin-bottom", "page.margin-left",
     "page.margin-right", "page.page-numbers", "page.title-block", "page.system-gap", "page.justify", "page.title-page",
     "page.running-header", "page.binding",
-    "layout.template", "layout.bars-per-system", "layout.first-indent",
+    "layout.template", "layout.melody", "layout.bars-per-system", "layout.first-indent",
     "text.font", "text.title-size", "text.lyric-size", "text.chord-size", "text.tempo-size", "text.expression-size", "text.name-size",
     "staves.gap", "staves.gap-within-part", "staves.hide-empty", "staves.color",
     "notes.notehead-scale", "notes.color",

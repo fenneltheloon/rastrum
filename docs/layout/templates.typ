@@ -41,6 +41,8 @@ name.
   [a lead sheet],
   [`template: "blank"`],
   [empty staves filling the page: manuscript paper],
+  [`melody: @voice`],
+  [with `lead-sheet`: the part it shows; `(@voice, @flute)` for several, `all` (the default) for every part: see #link(<the-melody-of-an-ensemble-score>)[below]],
   [`blank-pages: 2`],
   [with `blank`: how many pages to fill (1 by default)],
   [`blank-systems: 6`],
@@ -67,7 +69,7 @@ the same music, so the same parts can be engraved as any of them.
   [`parts`],
   [written pitch, uncondensed, multi-bar rests, the file's `#set part(…)` settings and cues, and the #cross-link("/layout/parts.typ", reference: <the-part-layout>)[part layout]: the part's name at the top left instead of before each system, a running header and page numbers in the outer top corners. See also #cross-link("/layout/parts.typ", reference: <part-scores-of-several-players>)[part scores of several players]],
   [`lead-sheet`],
-  [concert pitch, `bars-per-system: 4`, no instrument names (`#show names: none`)],
+  [concert pitch, `bars-per-system: 4`, no instrument names (`#show names: none`), the `melody` part alone if one is set, and the file's `#set lead-sheet(…)`],
   [`blank`],
   [the parts' staves with their clefs, keys and meters, and no music, repeated to fill the page],
 )
@@ -76,7 +78,8 @@ The lead-sheet template's settings come before the file's own, so the file can
 change any of them: `#transpose(written)` keeps a lead sheet for B♭
 instruments at written pitch, and `#set layout(bars-per-system: 2)` or
 `#set names(show: full)` overrides the template. A lead sheet does not read
-`#set score(…)` or `#set part(…)`.
+`#set score(…)` or `#set part(…)`. Its own rules are `#set lead-sheet(…)` and
+`#show lead-sheet: …`, which take the same things and are read by nothing else.
 
 The parts template is the one a single player's part score uses. Its settings
 come after the file's, so a part score is always uncondensed unless the
@@ -87,12 +90,57 @@ In a project, each further score or part score is a
 its players. `#set layout(template: …)` in a file is for a score that is a
 single file, such as a lead sheet.
 
+== The melody of an ensemble score
+<the-melody-of-an-ensemble-score>
+A lead sheet of a score for a band would show every player. `melody:` names
+the part that carries the tune, and the lead sheet shows it alone, with its
+lyrics and the chord symbols:
+
+#example(page: true, ```rastrum
+#set layout(template: "lead-sheet")
+#set lead-sheet(layout: (melody: @voice), info: (subtitle: [Lead sheet]))
+#set info(title: [Morning Light])
+#key(e, minor)
+#meter(4/4)
+#part(voice)[
+  r4 e8 e g4 a8 b~ | b2 r | r4 e,8 e g4 b8 a~ | a1 |.
+  #lyrics[ I've been wait- ing so | long for morn- ing light ]
+]
+#part(electric-guitar)[
+  #chords[ Em s1 | C s1 | G s1 | D s1 ]
+  <e b' e>2 <e b' e> | <c g' c> <c g' c> | <g d' g> <g d' g> | <d a' d>1 |.
+]
+#part(bass-guitar)[ e4 e e e | c c c c | g g g g | d'1 |. ]
+```)
+
+The chord symbols come from the system-wide `#chords[ … ]` line at the top of
+the file or from the melody's own. When there are neither, as here, they come
+from the first other part that has some.
+
+With several parts, `melody: (@voice, @flute)`, each has a staff, in score
+order. In a work in movements, each movement shows those of them that play in
+it, and a movement in which none of them plays is left out.
+
+`melody:` goes at the top of the main file, in `#set layout(…)` or
+`#set lead-sheet(…)`. It changes nothing in the full score or the part scores,
+so the file can be all three: leave out `template:` and ask for the lead sheet
+with `rastrum compile song.ras --template lead-sheet`. In a project,
+`rastrum build` writes one beside the score and the part scores when
+`rastrum.toml` has a #cross-link("/layout/parts.typ", reference: <layouts>)[layout] for it:
+
+```toml
+[layouts.lead-sheet]
+template = "lead-sheet"
+```
+
+A layout that names its `parts` shows those instead of the melody.
+
 == Where the template is set
 <where-the-template-is-set>
 The template is chosen before anything else is read: it decides whether the
 `#set score(…)` or `#set part(…)` applies. So `template:` goes at the top of
-the main file, or in a file it includes at the top level. In `#set score(…)`, `#set part(…)` or
-a movement it is an error:
+the main file, or in a file it includes at the top level. In `#set score(…)`,
+`#set part(…)`, `#set lead-sheet(…)` or a movement it is an error:
 
 #example(fail: true, ```rastrum
 #set part(layout: (template: "lead-sheet"))

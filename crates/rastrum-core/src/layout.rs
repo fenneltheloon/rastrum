@@ -2879,6 +2879,12 @@ impl<'a> Engraver<'a> {
         let staves = self.st.symbol_staves(kind, self.part_score());
         match &staves {
             ChordStaves::Nowhere => {}
+            // A lead sheet has them, whichever parts the full score puts them on.
+            ChordStaves::Labelled(l) if self.o.is_lead_sheet() && !s.parts.iter().any(|p| l.contains(&p.handle)) => {
+                if let Some(si) = vis.iter().position(|v| *v) {
+                    out[si] = true;
+                }
+            }
             ChordStaves::Top => {
                 if let Some(si) = vis.iter().position(|v| *v) {
                     out[si] = true;
