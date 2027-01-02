@@ -38,6 +38,8 @@ module.exports = grammar({
       $.set_rule,
       $.show_rule,
       $.string,
+      $.markup,
+      $.touching,
       $.note,
       $.bare_duration,
       $.tab_note,
@@ -120,10 +122,18 @@ module.exports = grammar({
     content: $ => seq('[', repeat($._item), ']'),
     operator: _ => token(/[=:+*\/.<>!?'-]+/),
 
-    body: $ => seq(token.immediate('['), repeat($._item), ']'),
+    body: $ => choice(
+      seq(token.immediate('['), repeat($._item), ']'),
+      // `#dynamic(dashed)[<]`, which no chord can be.
+      alias($._hairpin_body, $.hairpin),
+    ),
+    _hairpin_body: _ => token.immediate(prec(1, /\[[ \t]*[<>](@[A-Za-z0-9_-]+)?[ \t]*\]/)),
     block: $ => seq('[', repeat($._item), ']'),
 
-    let_binding: $ => seq('#let', field('name', $.word), '=', field('value', $.block)),
+    let_binding: $ => seq('#let', field('name', $.word), '=', field('value', choice($.block, $.preset))),
+    // `#let pressure = line.with(zigzag)`: a line with options of its own.
+    preset: $ => seq(field('name', $.word), field('method', $.with), field('arguments', $.arguments)),
+    with: _ => token.immediate('.with'),
     include: $ => seq('#include', field('path', $.string)),
     set_rule: $ => prec.right(seq('#set', field('element', $.word), optional(field('arguments', $.arguments)))),
     show_rule: $ => seq(
@@ -150,6 +160,13 @@ module.exports = grammar({
 
     string: $ => seq('"', repeat(choice($.escape, token.immediate(prec(1, /[^"\\\n]+/)))), '"'),
     escape: _ => token.immediate(/\\./),
+    // `p#[*dolce*]`: a text in Typst markup that touches a dynamic.
+    markup: $ => seq('#[', repeat($._item), ']'),
+    // A text with the dynamic or hairpin that touches it from behind:
+    // `"più"p`, `#[*più*]p`, `p"dolce"<`.
+    touching: $ => seq(choice($.string, $.markup), choice(alias($._touching_dynamic, $.dynamic), alias($._touching_hairpin, $.hairpin))),
+    _touching_dynamic: _ => token.immediate(prec(3, seq(DYNAMIC, optional(/[<>]/), optional(/@[A-Za-z0-9_-]+/)))),
+    _touching_hairpin: _ => token.immediate(prec(3, /[<>](@[A-Za-z0-9_-]+)?/)),
 
     // c  fs4.  bf,8  e!'2  f#  bb  cv3  c4v3
     note: _ => token(prec(2, /[a-g](s+|f+|n|[#x]+|b+)?[!?]*[',]*(v[1-9][0-9]*)?(0|1|2|4|8|16|32|64|128)?\.*(v[1-9][0-9]*)?/)),

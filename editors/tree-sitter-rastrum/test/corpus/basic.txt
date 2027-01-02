@@ -959,7 +959,9 @@ c4 #dynamic(before: "più", after: [_dolce_])[p] #dynamic(along: (25%: "poco", 7
       (named_argument
         (argument_name)
         (content
-          (word)))))
+          (word))))
+    (body
+      (word)))
   (command
     (command_name)
     (arguments
@@ -976,4 +978,71 @@ c4 #dynamic(before: "più", after: [_dolce_])[p] #dynamic(along: (25%: "poco", 7
                 (articulation))
               (word)
               (attachment
-                (articulation)))))))))
+                (articulation)))))))
+    (body
+      (hairpin))))
+
+================================================================================
+Texts that touch a dynamic
+================================================================================
+
+c4-"più"p"dolce"<@a d-p#[*x*] e-#[a]f
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (note)
+  (attachment
+    (articulation))
+  (touching
+    (string)
+    (dynamic))
+  (touching
+    (string)
+    (hairpin))
+  (note)
+  (attachment
+    (dynamic))
+  (markup
+    (attachment
+      (articulation))
+    (word)
+    (attachment
+      (articulation)))
+  (note)
+  (attachment
+    (articulation))
+  (touching
+    (markup
+      (note))
+    (dynamic)))
+
+================================================================================
+A line of one's own
+================================================================================
+
+#let pressure = line.with(zigzag, text: "press.")
+#pressure(text: "more")[ c4 d ]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_binding
+    (word)
+    (preset
+      (word)
+      (with)
+      (arguments
+        (word)
+        (named_argument
+          (argument_name)
+          (string)))))
+  (command
+    (command_name)
+    (arguments
+      (named_argument
+        (argument_name)
+        (string)))
+    (body
+      (note)
+      (note))))

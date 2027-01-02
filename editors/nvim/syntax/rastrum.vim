@@ -12,20 +12,28 @@ syn match   rastrumComment "\(^\|\s\)\zs%.*$" contains=rastrumTodo
 syn region  rastrumComment start="/\*" end="\*/" contains=rastrumTodo,rastrumComment,@Spell
 
 syn region  rastrumString start=+"+ skip=+\\.+ end=+"+ contains=@Spell
+" `p#[*dolce*]`: a text in markup that touches a dynamic.
+syn region  rastrumString start="#\[" skip="\\." end="\]" contains=@Spell
 " Generic commands first: the more specific matches below win.
 syn match   rastrumCommand "\(^\|[^A-Za-z0-9]\)\zs#[A-Za-z_][A-Za-z0-9_-]*"
 syn match   rastrumKeyword "#\(let\|include\|set\|show\)\>"
 " In `#show score: it => { show names: none; it }`.
 syn match   rastrumKeyword "\(\({\|;\)\s*\|^\s*\)\@<=\(set\|show\)\ze\s\+[A-Za-z@\"]"
 syn match   rastrumCommand "\(#show\s\+[A-Za-z-]\+\)\@<=\.where\ze("
+" `#let pressure = line.with(zigzag)`.
+syn match   rastrumCommand "\(#let\s\+[A-Za-z_][A-Za-z0-9_-]*\s*=\s*\)\@<=[A-Za-z]\+\.with\ze("
 syn match   rastrumStructure "#\(part\|staff\|voices\|divisi\|movement\|global\|lyrics\|dynamics\|chords\|numerals\|figured-bass\|only\|cue\|tab\)\>"
 syn match   rastrumDynamic "#\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)\>"
 syn match   rastrumDynamic "\(\S\)\@<=-!\=\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)[<>]\="
 syn match   rastrumDynamic "\(\S\)\@<=-[<>!]\(@[A-Za-z0-9_-]\+\)\="
+" `"più"p`, `#[*più*]p` and `p"dolce"<`: what touches a text; and
+" `#dynamic(after: "dolce")[p]`.
+syn match   rastrumDynamic "\(\"[^\"]*\"\|#\[[^\]]*\]\)\@<=\(\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\)[<>]\=\|[<>]\)\ze\($\|[][:space:]()|@\"#[]\)"
+syn match   rastrumDynamic "\(#dynamic\(([^)]*)\)\=\[\)\@<=\(p\{1,6}\|f\{1,6}\|mp\|mf\|sfz\=\|sffz\|sfpp\=\|fp\|fz\|rfz\=\|sfzp\|n\|pf\|[<>]\)\ze\]"
 syn match   rastrumBowing  "\(\S\)\@<=-[du]\>"
 syn match   rastrumLabel "@[A-Za-z0-9_][A-Za-z0-9_-]*"
 syn match   rastrumArgName "\<[A-Za-z_][A-Za-z0-9_-]*\ze\s*:" contained
-syn region  rastrumArgs matchgroup=rastrumParen start="\(#[A-Za-z_][A-Za-z0-9_-]*\|#set\s\+[A-Za-z-]\+\|#show\s\+[A-Za-z-]\+\.where\)\@<=(" end=")" contains=rastrumArgName,rastrumString,rastrumNumber,rastrumLabel,rastrumArgs,rastrumComment,rastrumCommand transparent
+syn region  rastrumArgs matchgroup=rastrumParen start="\(#[A-Za-z_][A-Za-z0-9_-]*\|#set\s\+[A-Za-z-]\+\|#show\s\+[A-Za-z-]\+\.where\|[a-z]\.with\)\@<=(" end=")" contains=rastrumArgName,rastrumString,rastrumNumber,rastrumLabel,rastrumArgs,rastrumComment,rastrumCommand transparent
 " `#beamgroups(8: 6, 16: 4)`: a note value as a name.
 syn match   rastrumArgName "\<\(8\|16\|32\|64\|128\)\ze\s*:\s" contained
 syn match   rastrumNumber "\<\d\+\(\.\d\+\)\=\(pt\|mm\|cm\|in\|em\|sp\)\=\>" contained

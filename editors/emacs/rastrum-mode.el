@@ -117,6 +117,14 @@
     (,(concat "#" rastrum--dynamics "\\_>") . font-lock-constant-face)
     (,(concat "\\S-\\(-!?" rastrum--dynamics "[<>]?\\)") 1 font-lock-constant-face)
     ("\\S-\\(-[<>!]\\)" 1 font-lock-constant-face)
+    ;; `p#[*dolce*]': a text in markup that touches a dynamic.
+    ("#\\(\\[[^]\n]*\\]\\)" 1 font-lock-string-face)
+    ;; `"più"p', `#[*più*]p' and `p"dolce"<': what touches a text.
+    (,(concat "\\(?:\"[^\"\n]*\"\\|#\\[[^]\n]*\\]\\)\\(" rastrum--dynamics "[<>]?\\|[<>]\\)\\(?:[][ \t\n()|@\"#]\\|$\\)") 1 font-lock-constant-face)
+    ;; `#dynamic(after: "dolce")[p]'.
+    (,(concat "#dynamic\\(?:([^\n]*)\\)?\\[\\(" rastrum--dynamics "\\|[<>]\\)") 1 font-lock-constant-face)
+    ;; `#let pressure = line.with(zigzag)'.
+    ("#let\\s-+[[:alpha:]][[:alnum:]_-]*\\s-*=\\s-*\\([[:alpha:]]+\\.with\\)(" 1 font-lock-function-name-face)
     ("\\S-\\(-[du]\\)\\_>" 1 font-lock-builtin-face)
     ("\\(?:^\\|[^[:alnum:]]\\)\\(#[[:alpha:]_][[:alnum:]_-]*\\)" 1 font-lock-function-name-face)
     ("#let\\s-+\\([[:alpha:]][[:alnum:]_-]*\\)" 1 font-lock-variable-name-face)
@@ -125,7 +133,7 @@
     ("\\([[:alpha:]_][[:alnum:]_-]*\\)\\s-*:" 1 'font-lock-property-name-face)
     ;; `#beamgroups(8: 6, 16: 4)': a note value as a name.
     ("[(,]\\s-*\\(8\\|16\\|32\\|64\\|128\\)\\s-*:\\s-" 1 'font-lock-property-name-face)
-    ;; `#<(along: (25%: "poco"))': a place along it as a name.
+    ;; `#dynamic(along: (25%: "poco"))[<]': a place along it as a name.
     ("[(,]\\s-*\\([0-9.]+%\\)\\s-*:" 1 'font-lock-property-name-face)
     (":|:\\|:|\\||[|.:!]?" . font-lock-builtin-face)
     ("\\_<[rRsS]\\(?:0\\|1\\|2\\|4\\|8\\|16\\|32\\|64\\|128\\)?\\.*\\(?:\\*[0-9]+\\)?\\_>" . font-lock-builtin-face)
