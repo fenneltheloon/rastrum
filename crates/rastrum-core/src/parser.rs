@@ -24,7 +24,7 @@ use std::rc::Rc;
 use crate::ast::*;
 use crate::commands::{self, CommandDoc};
 use crate::instruments;
-use crate::pitch::Mode;
+use crate::pitch::{Frac, Mode};
 use crate::salzedo::SignPlace;
 use crate::model::closest;
 use crate::tweak::{self, Tw, Tweak};
@@ -148,6 +148,7 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         chord_symbols: 0,
         symbol_line: None,
         spacer_line: None,
+        bar_end: usize::MAX,
         owners: vec![],
         legacy_body: false,
         scopes: vec![],
@@ -238,6 +239,8 @@ struct Parser<'l> {
     /// and hairpins, may stand on their own between the spacers
     /// (`#global[ s1 "attacca" ]`): they go where they are written.
     spacer_line: Option<SpacerLine>,
+    /// Where the last barline ends, with the texts attached to it.
+    bar_end: usize,
     /// Which movement and part each included file belongs to.
     owners: Vec<FileOwner>,
     /// An old bare `staff`/`voice`/`lyrics` was just reported: accept its `{`
@@ -2173,7 +2176,8 @@ impl<'l> Parser<'l> {
             '^' | '_' | '-' if self.at_text_prefix() => self.placed_text(items),
             '`' if self.rest().starts_with("```") => {
                 if let Some((text, _)) = self.typst_block(TypstKind::Text) {
-                    items.push(self.cmd(Command::Markup(Markup { text, markup: true, scope: self.scope, ..Markup::default() }), start));
+                    let bar = Self::barline_before(items);
+                    items.push(self.cmd(Command::Markup(Markup { text, markup: true, scope: self.scope, bar, ..Markup::default() }), start));
                 }
                 self.cmd_end = self.pos;
             }
@@ -2182,6 +2186,7 @@ impl<'l> Parser<'l> {
             '|' | ':' => {
                 if let Some(kind) = self.barline() {
                     items.push(Item::Bar { kind, span: self.sp(start) });
+                    self.bar_end = self.pos;
                 } else {
                     self.bump();
                     self.error(start, "unexpected `:`").code(E0002).help("repeat barlines are `|:`, `:|` and `:|:`");
@@ -3362,10 +3367,17 @@ impl<'l> Parser<'l> {
         let start = self.pos;
         let touches_before = !top_level && self.attached_to_previous(start);
         let after_cmd = self.cmd_end == start;
+        let n = items.len();
         self.hash_call(items, top_level);
         if top_level || self.pos <= start {
             return;
         }
+        // A text may touch the barline it is attached to: `:|#markup[_Fine_]`.
+        let on_bar = Self::attach_to_barline(items, n) && self.bar_end == start;
+        if on_bar {
+            self.bar_end = self.pos;
+        }
+        let touches_before = touches_before && !on_bar;
         let cmd = self.src[start..self.pos].to_string();
         if touches_before {
             // The token the command is glued to, e.g. `c4` in `c4#p`.
@@ -4727,8 +4739,28 @@ impl<'l> Parser<'l> {
         self.cmd_end = self.pos;
     }
 
+    /// The barline that `items` ends with, and the texts attached to it.
+    fn barline_before(items: &[Item]) -> Option<AtBar> {
+        items.iter().rev().find_map(|i| match i {
+            Item::Cmd { cmd: Command::TweakNext(_), .. } => None,
+            Item::Cmd { cmd: Command::Markup(m), .. } => Some(m.bar),
+            Item::Bar { kind, .. } => Some(Some(AtBar { after: Frac::ZERO, start: *kind == BarType::RepeatStart })),
+            _ => Some(None),
+        })?
+    }
+
+    /// Attach the text that is item `n`, if it is one (after its adjustment),
+    /// to the barline just before it. Whether there is such a barline.
+    fn attach_to_barline(items: &mut [Item], n: usize) -> bool {
+        let (before, new) = items.split_at_mut(n);
+        let first = new.iter_mut().find(|i| !matches!(i, Item::Cmd { cmd: Command::TweakNext(_), .. }));
+        let Some(Item::Cmd { cmd: Command::Markup(m), .. }) = first else { return false };
+        m.bar = Self::barline_before(before);
+        m.bar.is_some()
+    }
+
     /// `^"text"` (above), `_"text"` (below), `-"text"` (automatic), or the
-    /// same prefixes before `#markup(…)[…]`, attached to the note before:
+    /// same prefixes before `#markup(…)[…]`, attached to the note or barline before:
     /// `c4^"dolce"`. `c4^` and `c4_` without a quote or `#markup` stay
     /// marcato and tenuto.
     fn placed_text(&mut self, items: &mut Vec<Item>) {
@@ -4740,7 +4772,8 @@ impl<'l> Parser<'l> {
             _ => Placement::Auto,
         };
         // After a note, or after the note's previous text (`c4^"a"_"b"`).
-        let glued = self.attached_to_previous(start) || self.src[..start].ends_with(['"', '`']);
+        let glued = self.attached_to_previous(start) || self.src[..start].ends_with(['"', '`']) || self.bar_end == start;
+        let first = items.len();
         if self.peek() == Some('"') {
             // A quoted string is plain text, as in Typst; markup goes in `#markup[…]`.
             let text = self.string().unwrap_or_default();
@@ -4771,6 +4804,9 @@ impl<'l> Parser<'l> {
                     m.placement = placement;
                 }
             }
+        }
+        if Self::attach_to_barline(items, first) && self.bar_end == start {
+            self.bar_end = self.pos;
         }
         let written = self.src[start..self.pos].to_string();
         // In a line of spacers `-`, `^` and `_` attach the text to the spacer
@@ -6802,6 +6838,26 @@ mod tests {
         assert_eq!(doc.parts[0].staves[0].voices[0].len(), 6);
         assert_eq!(doc.parts[1].staves[0].lyrics[0].syllables.len(), 3);
         assert_eq!(sources.files.len(), 5);
+    }
+
+    #[test]
+    fn texts_attach_to_barlines() {
+        let bars = |m: &str| -> Vec<Option<bool>> {
+            let src = format!("#part(violin)[ {m} ]");
+            assert_eq!(error_messages(&src), Vec::<String>::new(), "{src}");
+            notes(&src).iter().filter_map(|i| if let Item::Cmd { cmd: Command::Markup(m), .. } = i { Some(m.bar.map(|b| b.start)) } else { None }).collect()
+        };
+        for bar in ["|", "||", "|.", "|!", ":|", ":|:"] {
+            for text in ["#markup[a]", "#text(color: red)[a]", "^#markup[a]", "_\"a\"", "-\"a\"", " #markup[a]"] {
+                assert_eq!(bars(&format!("c1 {bar}{text} d")), [Some(false)], "{bar}{text}");
+            }
+        }
+        assert_eq!(bars("c1 |:^\"a\"_\"b\" d"), [Some(true); 2]);
+        assert_eq!(bars("c1^\"a\" | d^\"b\" #markup[c]"), [None; 3]);
+        assert_eq!(bars("c1 #barline(double) #markup[a] d"), [Some(false)]);
+        // Other commands still need their space, and a text its barline.
+        assert!(!error_messages("#part(violin)[ c1 |:#mark[A] d ]").is_empty());
+        assert!(!error_messages("#part(violin)[ c1 | ^\"a\" d ]").is_empty());
     }
 
     #[test]

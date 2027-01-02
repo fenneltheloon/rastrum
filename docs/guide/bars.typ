@@ -47,6 +47,9 @@ change in the middle of a bar gets one too, unless
 so bar numbers are unchanged (see
 #cross-link("/guide/keys-and-meters.typ", reference: <key-changes-in-the-middle-of-a-bar>)[Key changes in the middle of a bar]).
 
+Text right after a barline is attached to it: `:|#markup[_Da Capo_]`, `|.^"Fine"`.
+See #cross-link("/guide/text.typ", reference: <text-at-a-barline>)[Text at a barline].
+
 = Barlines inside a bar
 <barlines-inside-a-bar>
 Only `|` checks the bar. Any other barline can also be written inside one, and

@@ -210,7 +210,7 @@ contexts:
         - include: code-braces
         - include: values
   commands:
-    - match: '(?<=[A-Za-z0-9#'',.!?*>~])(#(?:attacca|ending|finger|fingering|manual|mark|markup|pedals|rehearsal|stops|tempo|text|volta))(?=[(\[])'
+    - match: '(?<=[A-Za-z0-9#'',.!?*>~])(?!(?<=[|][.!])#(?:markup|text)\b)(#(?:attacca|ending|finger|fingering|manual|mark|markup|pedals|rehearsal|stops|tempo|text|volta))(?=[(\[])'
       captures:
         1: invalid.illegal.missing-space.rastrum
       push:
@@ -233,7 +233,7 @@ contexts:
         - match: '(?<=\))'
           pop: true
         - include: arguments
-    - match: '(?<=[A-Za-z0-9#'',.!?*>~])#(?:!?(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>](?:@[A-Za-z0-9_-]+)?|!?[A-Za-z0-9_][A-Za-z0-9_-]*|[<>!](?:@[A-Za-z0-9_-]+)?)'
+    - match: '(?<=[A-Za-z0-9#'',.!?*>~])(?!(?<=[|][.!])#(?:markup|text)\b)#(?:!?(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>](?:@[A-Za-z0-9_-]+)?|!?[A-Za-z0-9_][A-Za-z0-9_-]*|[<>!](?:@[A-Za-z0-9_-]+)?)'
       scope: invalid.illegal.missing-space.rastrum
     - match: '(#(?:attacca|ending|finger|fingering|manual|mark|markup|pedals|rehearsal|stops|tempo|text|volta))(?=[(\[])'
       captures:

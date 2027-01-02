@@ -279,6 +279,8 @@ pub(crate) fn insert(
                     ev.dynamics.clear();
                     ev.dynamic_spans.clear();
                 }
+                // What is written at a barline is for the cued part's own bars.
+                ev.texts.retain(|m| m.bar.is_none());
                 // Technique words follow `techniques`; other text follows `text`.
                 ev.texts.retain(|m| if is_technique(&m.text) { set.techniques } else { set.text });
                 if !set.grace_notes {
