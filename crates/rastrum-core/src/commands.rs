@@ -1038,7 +1038,7 @@ pub const COMMANDS: &[CommandDoc] = &[
         ])
         .music("top-level content"),
     C::new(&["let"], "Blocks and header", Structure,
-        "A variable: music inserted with `#name`, each time as a fresh copy.",
+        "A variable: music inserted with `#name`, each time as a fresh copy. With `line.with(…)` it is a line type of your own instead: `#line`, `#vline`, `#cresc` or `#dim` with these options, which each use can add to (`#pressure(text: \"more\")[ … ]`).",
         "#let motif = [ c8 d e f ]\n#part(flute)[ #motif #motif ]")
         .at("top level, movement")
         .syntax("#let name = [music]"),
