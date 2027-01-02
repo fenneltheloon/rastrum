@@ -163,6 +163,21 @@ impl Options {
         o.get("layout.template").or_else(|| o.get("layout").and_then(|l| l.get("template"))).and_then(|v| v.as_str()).map(str::to_string)
     }
 
+    /// As [`with_template`](Self::with_template), to read or check the music
+    /// without engraving it: the parts that a lead sheet leaves out are read too.
+    pub(crate) fn for_reading(&self, doc: &ast::Document) -> Options {
+        Options { parts: self.parts.clone(), parts_by_label: self.parts_by_label, ..self.with_template(doc) }
+    }
+
+    /// The labels in `layout.melody`: the host's style wins, then `#set
+    /// lead-sheet(…)`, then the top of the main file.
+    fn melody(&self, doc: &ast::Document) -> Option<Vec<String>> {
+        let host = self.style.as_object().map(style::flatten).into_iter().flatten().filter(|(k, _)| k == "layout.melody" || k == "layout.layout.melody").map(|(_, v)| v).last();
+        let sheet = doc.outputs.iter().filter(|b| b.target == ast::OutputTarget::LeadSheet).flat_map(|b| &b.style);
+        let value = host.or_else(|| doc.style.iter().chain(sheet).filter(|e| e.key == "layout.melody").last().map(|e| e.value.clone()))?;
+        style::labels_in(&value)
+    }
+
     /// These options with the template filled in from the score: the host's
     /// `part` or `template` win, then `layout.template` in the host's style,
     /// then `#set layout(template: …)` at the top of the main file.
@@ -173,6 +188,12 @@ impl Options {
         }
         if o.template.as_deref() == Some("score") {
             o.template = None;
+        }
+        // A lead sheet shows the melody alone.
+        if o.is_lead_sheet() && o.parts.is_none() {
+            if let Some(melody) = o.melody(doc) {
+                (o.parts, o.parts_by_label) = (Some(melody), true);
+            }
         }
         o
     }
@@ -544,7 +565,11 @@ pub fn part_scores(doc: &ast::Document) -> Vec<String> {
 pub(crate) fn check_players(handles: &[String], sources: &Sources, opts: &Options, diags: &mut Vec<Diagnostic>) -> bool {
     let missing = opts.parts.iter().flatten().find(|h| opts.parts_by_label && !handles.contains(h));
     if let Some(h) = missing {
-        diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, ast::Span::default(), format!("no part is labelled `@{h}`"))).code(codes::E0108).note(format!("the parts are: {}", handles.join(", ")));
+        let message = format!("no part is labelled `@{h}`");
+        // `layout.melody` in the file: the error is there already.
+        if !diags.iter().any(|d| d.message == message) {
+            diagnostic::Builder::push(diags, sources, Diagnostic::error(sources, ast::Span::default(), message)).code(codes::E0108).note(format!("the parts are: {}", handles.join(", ")));
+        }
     }
     missing.is_none()
 }
@@ -649,6 +674,9 @@ pub(crate) fn for_output(doc: &ast::Document, sources: &Sources, opts: &Options,
         // Concert pitch, unless the file says `#transpose(written)`.
         if !d.globals.iter().any(|i| matches!(i, ast::Item::Cmd { cmd: ast::Command::Transpose(_), .. })) {
             d.globals.insert(0, ast::Item::Cmd { cmd: ast::Command::Transpose("concert".into()), span: ast::Span::default() });
+        }
+        for b in doc.outputs.iter().filter(|b| b.target == ast::OutputTarget::LeadSheet) {
+            apply(&mut d, b);
         }
     } else if !opts.is_part_score() {
         for b in doc.outputs.iter().filter(|b| b.target == ast::OutputTarget::Score) {
@@ -820,7 +848,7 @@ fn check_project_in_font(src: &str, loader: Loader, opts: &Options) -> Vec<Diagn
     if diags.iter().any(|d| d.is_error()) {
         return diags;
     }
-    let opts = &opts.with_template(doc);
+    let opts = &opts.for_reading(doc);
     if opts.template.as_deref() != Some("blank") {
         check_no_music(doc, sources, &mut diags);
     }
@@ -1098,6 +1126,71 @@ mod layout_tests {
         // Concert pitch: the tenor sax's written key (G major) is not used.
         let written = engrave(BLUES, &Options::default()).unwrap();
         assert_ne!(out.systems[0].svg, written.systems[0].svg);
+    }
+
+    const BAND: &str = "#key(e, minor)\n#meter(4/4)\n#part(voice)[ e'4 f g a | b1 |. ]\n#part(flute)[ e''1 | d |. ]\n#part(guitar)[ #chords[ Em s1 D7 s1 ] e1 | d |. ]\n#part(bass)[ #chords[ C s1 ] e1 | d |. ]\n";
+
+    /// The parts of a lead sheet, and how many chord symbols it has.
+    fn lead_sheet(src: &str, opts: &Options) -> (String, usize) {
+        let opts = Options { template: opts.template.clone().or(Some("lead-sheet".into())), ..opts.clone() };
+        let xml = musicxml::export(src, &source::no_loader, &opts).unwrap().files.remove(0).xml;
+        let names: Vec<&str> = xml.split("<part-name").skip(1).map(|t| t.split(['>', '<']).nth(1).unwrap()).collect();
+        (names.join(", "), xml.matches("<harmony").count())
+    }
+
+    #[test]
+    fn the_melody_of_a_lead_sheet() {
+        let voice = format!("#set layout(melody: @voice)\n{BAND}");
+        // The first other part with chord symbols lends them.
+        assert_eq!(lead_sheet(&voice, &Options::default()), ("Voice".into(), 2));
+        let two = format!("#set lead-sheet(layout: (melody: (@flute, @voice)))\n#chords[ G s1 ]\n{BAND}");
+        assert_eq!(lead_sheet(&two, &Options::default()), ("Voice, Flute".into(), 2));
+        // The melody's own symbols are kept: none are borrowed.
+        let bass = format!("#set layout(melody: @bass)\n{BAND}");
+        assert_eq!(lead_sheet(&bass, &Options::default()), ("Bass".into(), 1));
+        let hidden = format!("#show chords: none\n{voice}");
+        assert_eq!(lead_sheet(&hidden, &Options::default()).1, 0);
+        // Without a melody, and in other outputs, every part stays.
+        assert_eq!(lead_sheet(BAND, &Options::default()).0.split(", ").count(), 4);
+        assert_eq!(lead_sheet(&voice, &Options { template: Some("score".into()), ..Default::default() }).0.split(", ").count(), 4);
+        // Editors still read the whole band.
+        let src = format!("#set layout(template: \"lead-sheet\", melody: @voice)\n{BAND}");
+        let events = analysis::analyze(&src, &source::no_loader, &Options::default()).events;
+        assert_eq!(events.iter().filter(|e| e.kind == "note").count(), 11);
+        // The host's setting and its parts win.
+        let host = Options { style: serde_json::json!({"layout.melody": "@flute"}), ..Default::default() };
+        assert_eq!(lead_sheet(&voice, &host).0, "Flute");
+        let parts = Options { parts: Some(vec!["guitar".into()]), parts_by_label: true, ..Default::default() };
+        assert_eq!(lead_sheet(&voice, &parts).0, "Guitar");
+    }
+
+    #[test]
+    fn a_lead_sheet_has_its_own_rules() {
+        let src = format!("#set lead-sheet(layout: (bars-per-system: 1))\n#show lead-sheet: set names(show: full)\n{BAND}");
+        let sheet = engrave(&src, &Options { template: Some("lead-sheet".into()), ..Default::default() }).unwrap();
+        assert_eq!((bars(&sheet), sheet.style.names.show.as_str()), (vec![1, 1], "full"));
+        assert_eq!(engrave(&src, &Options::default()).unwrap().style.layout.bars_per_system, "auto");
+    }
+
+    #[test]
+    fn melodies_that_cannot_be_chosen() {
+        let errors = |set: &str, body: &str| -> Vec<String> {
+            let opts = Options { template: Some("lead-sheet".into()), ..Default::default() };
+            engrave(&format!("{set}\n{body}"), &opts).unwrap_err().into_iter().filter(|d| d.is_error()).map(|d| d.message).collect()
+        };
+        assert_eq!(errors("#set layout(melody: @voce)", BAND), ["no part is labelled `@voce`"]);
+        assert_eq!(errors("#set part(layout: (melody: @voice))", BAND), ["there is no melody to choose in the part scores"]);
+        assert_eq!(errors("#show score: set layout(melody: @voice)", BAND), ["there is no melody to choose in the full score"]);
+        for set in ["#set layout(melody: @voice)", "#set lead-sheet(layout: (melody: @voice))"] {
+            assert_eq!(errors("", &format!("#movement(a)[ {set} {BAND} ]")), ["the melody cannot be chosen in a movement"], "{set}");
+        }
+    }
+
+    #[test]
+    fn the_melody_of_a_work() {
+        let src = "#set layout(template: \"lead-sheet\", melody: (@voice, @flute))\n#movement(a)[ #part(voice)[ c'1 |. ] #part(bass)[ c1 |. ] ]\n#movement(b)[ #part(bass)[ c1 |. ] ]\n#movement(c)[ #part(flute)[ c'1 |. ] #part(bass)[ c1 |. ] ]\n";
+        let out = engrave(src, &Options::default()).unwrap();
+        assert_eq!(out.systems.iter().map(|s| s.staves.len()).collect::<Vec<_>>(), [1, 1]);
     }
 
     #[test]

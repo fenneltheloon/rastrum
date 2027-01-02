@@ -384,12 +384,13 @@ fn elements(replace: Range<usize>, show: bool) -> Vec<Completion> {
                 "info" => "header fields: title, composer, …",
                 "score" => "settings for the full score only",
                 "part" => "settings for the part scores only",
+                "lead-sheet" => "settings for the lead sheet only",
                 _ => "",
             });
         }
         if !show {
             c = c.snippet(format!("{name}($0)"));
-        } else if !matches!(name, "score" | "part") && !rules::element(name).is_some_and(|e| e.is_text()) {
+        } else if !rules::OUTPUTS.contains(&name) && !rules::element(name).is_some_and(|e| e.is_text()) {
             continue;
         }
         out.push(c);
@@ -410,7 +411,7 @@ const HIDEABLE: &[&str] = &["chords", "numerals", "figured-bass", "instrument-na
 /// show-set rule for text.
 fn show_bodies(sel: &str, replace: Range<usize>) -> Vec<Completion> {
     let mut out = vec![];
-    if matches!(sel.split('.').next(), Some("score" | "part")) {
+    if sel.split('.').next().is_some_and(|s| rules::OUTPUTS.contains(&s)) {
         out.push(Completion::new("it => { … }", CompletionKind::Value, replace.clone()).detail("rules for this output").doc("A function that applies set and show rules to this output, and ends with it.").snippet("it => {\n\t$0\n\tit\n}"));
     }
     let (name, all) = sel.split_once(".where(").map_or((sel, true), |(n, _)| (n, false));
@@ -508,13 +509,13 @@ fn arguments(text: &str, node: &Node, offset: usize, word: Range<usize>) -> Vec<
     out
 }
 
-/// What `#set part(…)` and `#set score(…)` take besides elements.
+/// What `#set score(…)`, `#set part(…)` and `#set lead-sheet(…)` take besides elements.
 pub(crate) const OUTPUT_SETTINGS: &[(&str, &str, &str)] = &[
     ("transpose", "written | concert", "Engrave this output at written or concert pitch."),
 ];
 
 /// Where the cursor is in a set rule that holds the settings of several
-/// elements in dictionaries: `score`, `part`, `layout`, `notation` and
+/// elements in dictionaries: `score`, `part`, `lead-sheet`, `layout`, `notation` and
 /// `engraving`.
 pub(crate) struct SetPath<'a> {
     /// The rule's own name: `score`.
@@ -529,7 +530,7 @@ impl<'a> SetPath<'a> {
     /// `inside`: the rule's arguments up to the cursor. `None` for a rule
     /// that sets one element, or outside every dictionary of a category.
     pub(crate) fn read(rule: &'a str, inside: &'a str) -> Option<SetPath<'a>> {
-        let output = matches!(rule, "score" | "part");
+        let output = rules::OUTPUTS.contains(&rule);
         if !output && !matches!(rule, "layout" | "notation" | "engraving") {
             return None;
         }
@@ -573,7 +574,7 @@ impl<'a> SetPath<'a> {
     /// dictionaries deep they are.
     pub(crate) fn element(&self) -> Option<(&'a str, usize)> {
         match (self.path.first()?, self.path.get(1)) {
-            (&("layout" | "notation" | "engraving"), Some(e)) if matches!(self.rule, "score" | "part") => Some((e, 2)),
+            (&("layout" | "notation" | "engraving"), Some(e)) if rules::OUTPUTS.contains(&self.rule) => Some((e, 2)),
             (e, _) => Some((e, 1)),
         }
     }
@@ -593,7 +594,7 @@ impl<'a> SetPath<'a> {
             .iter()
             .map(|(n, d, doc)| Completion::new(format!("{n}:"), CompletionKind::Setting, word.clone()).detail(*d).doc(*doc).snippet(format!("{n}: $0")).filter_as(n))
             .collect();
-        for mut c in elements(word, false).into_iter().filter(|c| !matches!(c.label.as_str(), "score" | "part")) {
+        for mut c in elements(word, false).into_iter().filter(|c| !rules::OUTPUTS.contains(&c.label.as_str())) {
             c.insert = format!("{}: ($0)", c.label);
             c.filter = Some(c.label.clone());
             c.label.push(':');
@@ -1035,6 +1036,8 @@ mod tests {
         assert!(!v.contains(&"part:".to_string()));
         assert_eq!(labels_at("#set score(page: (paper: \"a4\"), // a comment, (\n transpose: |"), ["written", "concert"]);
         assert!(labels_at("#set part(info: (|").contains(&"subtitle:".to_string()));
+        assert!(labels_at("#set le|").contains(&"lead-sheet".to_string()));
+        assert_eq!(labels_at("#part(horn)[ c1 ]\n#set lead-sheet(layout: (melody: |"), ["\"all\"", "@horn"]);
         assert_eq!(labels_at("#part(horn)[ c1 ]\n#set part(@|"), ["horn"]);
         assert!(!labels_at("#set score(|").contains(&"show:".to_string()));
         for at in ["#show sc|", "#show score: it => { show |", "#show score: it => {\n  show names: none\n  show |"] {

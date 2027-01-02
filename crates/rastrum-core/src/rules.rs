@@ -305,6 +305,19 @@ pub fn style_groups() -> Vec<&'static str> {
     crate::style::Style::docs().into_iter().map(|g| g.key).collect()
 }
 
+/// The outputs that `#set` and `#show` name: the full score, the part scores
+/// and the lead sheet.
+pub const OUTPUTS: &[&str] = &["score", "part", "lead-sheet"];
+
+/// What an output is called in messages.
+pub fn output_name(kind: &str) -> &'static str {
+    match kind {
+        "score" => "full score",
+        "part" => "part scores",
+        _ => "lead sheet",
+    }
+}
+
 /// Every name a set rule takes: elements, style groups, `page`, `info`, ….
 pub fn all_names() -> Vec<&'static str> {
     let mut v: Vec<&'static str> = ELEMENTS.iter().map(|e| e.name).collect();
@@ -313,7 +326,8 @@ pub fn all_names() -> Vec<&'static str> {
             v.push(g);
         }
     }
-    v.extend(["note", "info", "notation", "engraving", "score", "part"]);
+    v.extend(["note", "info", "notation", "engraving"]);
+    v.extend(OUTPUTS);
     v
 }
 

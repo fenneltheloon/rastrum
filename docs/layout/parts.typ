@@ -172,7 +172,9 @@ Settings stack from general to specific:
 + `--set` on the command line, or `style:` in Typst
 
 Which of them applies depends on the output's template: `#set score(…)` for the
-score template, `#set part(…)` for the parts template. A file can choose its own
+score template, `#set part(…)` for the parts template, and
+#cross-link("/layout/templates.typ", reference: <the-melody-of-an-ensemble-score>)[`#set lead-sheet(…)`]
+for the lead-sheet template. A file can choose its own
 template with `#set layout(template: …)`; see #cross-link("/layout/templates.typ")[templates and
 layout].
 

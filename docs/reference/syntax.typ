@@ -50,6 +50,7 @@ commands (blocks).
 #show part: it => { show …; it }                show rules for every part score
 #set part(@horn1, …)                            settings for one part score
 #set part(@oboe, @horn1, …)                     only these parts get part scores
+#set lead-sheet(layout: (melody: @voice), …)    settings for the lead sheet; also `#show lead-sheet: …`
 ````
 
 = Structural commands

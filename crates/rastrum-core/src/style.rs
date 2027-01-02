@@ -75,6 +75,7 @@ fn s(v: &str) -> String {
 
 style_group!(LayoutStyle, "layout", "Layout", "What kind of output the file is, and how its systems are laid out: `#set layout(template: \"lead-sheet\", bars-per-system: 4)`. The command line's `--template` and `--part`, and Typst's `template:` and `part:`, win over `layout.template`." {
     template: String = s("score"); "The template the file is engraved with: `score` (a full score), `parts` (a part score of every part in the file: written pitch, uncondensed, multi-bar rests, `#set part(…)` settings and cues) `lead-sheet` (concert pitch, four bars a system, no instrument names, unless the file says otherwise) or `blank` (the parts' staves, with their clefs, keys and meters and no music, filling the page: manuscript paper). Set at the top of the main file only."
+    melody: String = s("all"); "With the `lead-sheet` template: the part that carries the melody, which the lead sheet shows alone, by its label: `@voice`, or `(@voice, @flute)` for several. `all` (the default) shows every part. Chord symbols come from the system-wide `#chords[ … ]` line or the melody's own; where there are neither, from the first other part that has some. Set at the top of the main file, or in `#set lead-sheet(…)`. A project's layout that names its `parts` wins."
     blank_pages: u32 = 1; "With the `blank` template: how many pages of empty staves, when `blank-systems` is `auto`."
     blank_systems: String = s("auto"); "With the `blank` template: how many systems of empty staves, or `auto` to fill `blank-pages` pages (on a page of `auto` height, 8 systems)."
     bars_per_system: String = s("auto"); "Bars in each system: `auto` (as many as fit, balanced over the systems) or a number, such as `4`. A forced `#break` still ends a system early, and a bar too wide for its system is divided between systems (`layout.split-long-bars`)."
@@ -1371,6 +1372,7 @@ const SEVENTHS: &[&str] = &["maj7", "Maj7", "MA7", "triangle", "sharp-7", "M7"];
 /// Settings that take one of a fixed set of words, with the accepted words.
 pub const CHOICES: &[(&str, &[&str])] = &[
     ("layout.template", TEMPLATES),
+    ("layout.melody", &["all"]),
     ("barlines.split-bar-mark", &["auto", "always", "never"]),
     ("free-meter.signature", &["auto", "always", "never"]),
     ("free-meter.accidentals", &["each-note", "bar"]),
@@ -1577,7 +1579,7 @@ pub const CHOICES: &[(&str, &[&str])] = &[
 ];
 
 /// Settings of [`CHOICES`] that take part labels (`(@guitar, @piano)`) too.
-pub const LABEL_SETTINGS: &[&str] = &["chords.system", "chords.part-scores", "numerals.system", "numerals.part-scores", "figured-bass.system", "figured-bass.part-scores"];
+pub const LABEL_SETTINGS: &[&str] = &["layout.melody", "chords.system", "chords.part-scores", "numerals.system", "numerals.part-scores", "figured-bass.system", "figured-bass.part-scores"];
 
 /// The part labels in the value of one of [`LABEL_SETTINGS`], without their
 /// `@`: `(@guitar, @piano)`, or as text `@guitar, @piano`. `None` if the

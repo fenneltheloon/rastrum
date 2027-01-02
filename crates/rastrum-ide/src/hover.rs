@@ -179,6 +179,7 @@ pub fn element_doc(name: &str) -> Option<String> {
     match name {
         "score" => return Some("**score**: settings for the full score only\n\nEach element's settings go in a dictionary: `#set score(transpose: concert, page: (paper: \"a3\"))`. Show rules: `#show score: it => { show names: none; it }`.".into()),
         "part" => return Some("**part**: settings for the part scores only\n\nOf every part, `#set part(page: (paper: \"a4\"))`, or of one, `#set part(@horn, info: (subtitle: [Horn in F]))`. Naming several, `#set part(@oboe, @horn)`, also limits which parts get a part score. Show rules: `#show part: …`, or `#show part.where(label: \"horn\"): …` for one.".into()),
+        "lead-sheet" => return Some("**lead-sheet**: settings for the lead sheet only\n\nWhat `template: \"lead-sheet\"` engraves follows them: `#set lead-sheet(layout: (melody: @voice), info: (subtitle: [Lead sheet]))`. Show rules: `#show lead-sheet: it => { show fingering: none; it }`.".into()),
         _ => {}
     }
     if let Some(e) = rules::element(name) {

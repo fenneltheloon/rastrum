@@ -101,7 +101,7 @@ impl<'l> Parser<'l> {
                 return RuleParts { hide: self.hide_part(start), ..Default::default() };
             }
             let word: String = self.rest().chars().take_while(|&c| is_ident_char(c)).collect();
-            if matches!(word.as_str(), "score" | "part") {
+            if r::OUTPUTS.contains(&word.as_str()) {
                 return RuleParts { output: self.show_output(&word, start, in_music), ..Default::default() };
             }
             let rule = self.show_rule(start);
@@ -136,9 +136,9 @@ impl<'l> Parser<'l> {
         let mut args = vec![];
         self.arg_list(&mut args);
         let span = self.sp(start);
-        if matches!(target.as_str(), "score" | "part") {
+        if r::OUTPUTS.contains(&target.as_str()) {
             if in_music {
-                self.error_at(span, format!("the settings of the {} cannot be set in music", if target == "score" { "full score" } else { "part scores" }))
+                self.error_at(span, format!("the settings of the {} cannot be set in music", r::output_name(&target)))
                     .code(E0116)
                     .help(format!("write `#set {target}(…)` at the top of the file, or in a movement"));
                 return RuleParts::default();
@@ -163,6 +163,15 @@ impl<'l> Parser<'l> {
     fn set_target(&mut self, target: &str, name_span: Span, span: Span, mut named: Vec<Arg>, in_music: bool, parts: &mut RuleParts) {
         if target == "layout" && !in_music {
             named.retain(|a| a.name.as_deref() != Some("template") || self.layout_template(a));
+            if self.in_movement {
+                for a in named.iter().filter(|a| a.name.as_deref() == Some("melody")) {
+                    self.arg_error(a, "the melody cannot be chosen in a movement")
+                        .code(E0116)
+                        .help("write `#set layout(melody: …)` at the top of the main file, with the part of every movement: `(@voice, @flute)`")
+                        .note("each movement shows those of them that play in it");
+                }
+                named.retain(|a| a.name.as_deref() != Some("melody"));
+            }
         }
         match target {
             "info" => {
@@ -250,7 +259,7 @@ impl<'l> Parser<'l> {
                 if kind == "part" {
                     refs.extend(self.ref_arg(a, "#set part(@LABEL, …)"));
                 } else {
-                    self.arg_error(a, "`#set score` takes named settings only").code(E0116).help("write `#set score(page: (paper: \"a4\"))`; `#set part(@horn, …)` is for one part score");
+                    self.arg_error(a, format!("`#set {kind}` takes named settings only")).code(E0116).help(format!("write `#set {kind}(page: (paper: \"a4\"))`; `#set part(@horn, …)` is for one part score"));
                 }
                 continue;
             };
@@ -270,7 +279,7 @@ impl<'l> Parser<'l> {
                 "show" => {
                     self.arg_error(a, format!("`#set {kind}` holds settings, not show rules")).code(E0116).help(format!("write `#show {kind}: it => {{ show names: none; it }}`"));
                 }
-                "score" | "part" => {
+                _ if r::OUTPUTS.contains(&k.as_str()) => {
                     self.arg_error(a, format!("`#set {kind}` cannot hold `{k}`")).code(E0116).help(format!("write `#set {k}(…)` on its own"));
                 }
                 _ if dict => {
@@ -304,8 +313,10 @@ impl<'l> Parser<'l> {
             }
         }
         self.in_output = was;
+        self.check_melody(kind, &inner);
         let target = match (kind, refs.len()) {
             ("score", _) => OutputTarget::Score,
+            ("lead-sheet", _) => OutputTarget::LeadSheet,
             (_, 0) => OutputTarget::Parts { only: None },
             (_, 1) => OutputTarget::Part(refs[0].0.clone(), refs[0].1),
             _ => OutputTarget::Parts { only: Some(refs) },
@@ -320,7 +331,11 @@ impl<'l> Parser<'l> {
     /// `part.where(label: "horn")` is one part score. `None` after an error.
     fn show_output(&mut self, kind: &str, start: usize, in_music: bool) -> Option<OutputBlock> {
         self.ident();
-        let mut target = Some(if kind == "score" { OutputTarget::Score } else { OutputTarget::Parts { only: None } });
+        let mut target = Some(match kind {
+            "score" => OutputTarget::Score,
+            "lead-sheet" => OutputTarget::LeadSheet,
+            _ => OutputTarget::Parts { only: None },
+        });
         if self.eat('.') {
             let method = self.ident();
             let mut args = vec![];
@@ -334,7 +349,7 @@ impl<'l> Parser<'l> {
                     Some(OutputTarget::Part(label.clone(), self.g(a.start + off, a.start + off + label.len())))
                 }
                 _ => {
-                    let help = if kind == "part" { "one part score is `#show part.where(label: \"horn\"): …`" } else { "there is one full score: write `#show score: …`" };
+                    let help = if kind == "part" { "one part score is `#show part.where(label: \"horn\"): …`".to_string() } else { format!("there is one {}: write `#show {kind}: …`", r::output_name(kind)) };
                     self.error(start, format!("cannot select this `{kind}`")).code(E0115).help(help);
                     None
                 }
@@ -350,8 +365,11 @@ impl<'l> Parser<'l> {
         let was = std::mem::replace(&mut self.in_output, true);
         let inner = self.output_transform(kind, body);
         self.in_output = was;
+        if let Some(inner) = &inner {
+            self.check_melody(kind, inner);
+        }
         if in_music {
-            self.error(start, format!("rules for the {} cannot be written in music", if kind == "score" { "full score" } else { "part scores" }))
+            self.error(start, format!("rules for the {} cannot be written in music", r::output_name(kind)))
                 .code(E0115)
                 .help(format!("write `#show {kind}: …` at the top of the file, or in a movement"));
             return None;
@@ -460,6 +478,17 @@ impl<'l> Parser<'l> {
 
     /// Add a rule of `#show score: …` to what it applies; one that is itself
     /// for one output has no place there.
+    /// The melody is chosen for the lead sheet, and for the whole file.
+    fn check_melody(&mut self, kind: &str, inner: &Document) {
+        let Some(e) = inner.style.iter().find(|e| e.key == "layout.melody") else { return };
+        let help = "write `#set lead-sheet(layout: (melody: @voice))`, or `#set layout(melody: @voice)`, at the top of the main file";
+        if kind != "lead-sheet" {
+            self.error_at(e.span, format!("there is no melody to choose in the {}", r::output_name(kind))).code(E0116).help(help);
+        } else if self.in_movement {
+            self.error_at(e.span, "the melody cannot be chosen in a movement").code(E0116).help(help);
+        }
+    }
+
     fn apply_output_rule(&mut self, kind: &str, start: usize, inner: &mut Document, got: RuleParts) {
         if got.output.is_some() {
             self.error(start, format!("`#show {kind}` cannot hold rules for an output")).code(E0115).help("write them on their own, at the top of the file or in a movement");
@@ -621,7 +650,7 @@ impl<'l> Parser<'l> {
                         self.page_arg(x, &mut got.style);
                     }
                 }
-                "info" | "layout" | "notation" | "engraving" | "score" | "part" => {
+                "info" | "layout" | "notation" | "engraving" | "score" | "part" | "lead-sheet" => {
                     self.arg_error(a, format!("`{g}` is not a group of {cat} settings")).code(E0116).help(format!("write `#set {g}(…)` on its own"));
                     continue;
                 }
@@ -672,7 +701,7 @@ impl<'l> Parser<'l> {
         let v = a.text.trim().trim_matches('"').to_string();
         if self.in_output || self.in_movement {
             let (inside, why) = if self.in_output {
-                ("`#set score(…)` or `#set part(…)`", "the template decides which of the two applies")
+                ("`#set score(…)` or `#set part(…)`", "the template decides which of them applies")
             } else {
                 ("a movement", "every movement of a work is engraved with the same template")
             };
@@ -710,7 +739,7 @@ impl<'l> Parser<'l> {
         if let Some(n) = near {
             e = e.suggest(span, n.clone(), format!("did you mean `{n}`?"));
         }
-        e.note("set rules name a text element (`tempo`, `markup`, `title`, …), a style group (`beams`, `slurs`, …), `layout`, `notation`, `engraving`, `page`, `info`, `score` or `part`");
+        e.note("set rules name a text element (`tempo`, `markup`, `title`, …), a style group (`beams`, `slurs`, …), `layout`, `notation`, `engraving`, `page`, `info`, `score`, `part` or `lead-sheet`");
         None
     }
 
