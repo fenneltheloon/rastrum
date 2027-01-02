@@ -130,6 +130,7 @@ pub fn parse_project(src: &str, loader: Loader) -> (Document, Vec<Diagnostic>, S
         sources,
         diags: Vec::new(),
         vars: HashMap::new(),
+        presets: HashMap::new(),
         drum_lines: None,
         part_drums: None,
         staves_seen: 0,
@@ -195,6 +196,8 @@ struct Parser<'l> {
     sources: Sources,
     diags: Vec<Diagnostic>,
     vars: HashMap<String, Vec<Item>>,
+    /// Lines with options of their own, `#let pressure = line.with(zigzag)`.
+    presets: HashMap<String, Rc<Preset>>,
     /// Some(lines) while parsing a percussion part.
     drum_lines: Option<u8>,
     /// `drum_lines` at the start of the part.
@@ -1016,6 +1019,10 @@ impl<'l> Parser<'l> {
                 .help("give this movement's variable another name");
         }
         self.skip_ws();
+        if self.let_preset(&name) {
+            return;
+        }
+        self.presets.remove(&name);
         let close = if self.eat('[') {
             ']'
         } else if self.eat('{') {
@@ -1031,6 +1038,45 @@ impl<'l> Parser<'l> {
         let items = self.music_seq(End::Char(close));
         self.chord_symbols -= 1;
         self.vars.insert(name, items);
+    }
+
+    /// `line.with(zigzag, text: "press.")` after `#let name =`: the command
+    /// with options of its own, as Typst's functions have. False if it is
+    /// not there.
+    fn let_preset(&mut self, name: &str) -> bool {
+        let start = self.pos;
+        let sharp = self.eat('#');
+        let of = self.ident();
+        if of.is_empty() || !self.rest().starts_with(".with(") {
+            self.pos = start;
+            return false;
+        }
+        if sharp {
+            let sp = self.g(start, start + 1);
+            self.error_in(start, start + 1 + of.len(), format!("`{of}` needs no `#` here")).code(E0103).suggest(sp, "", "as in Typst, the value of a `#let` is code already");
+        }
+        let called = self.pos;
+        self.pos += ".with(".len();
+        let mut args = vec![];
+        self.arg_list(&mut args);
+        let found = commands::lookup(&of).filter(|(c, _)| PRESET_COMMANDS.contains(&c.name()));
+        let Some((entry, canonical)) = found else {
+            self.error_in(called - of.len(), called, format!("`{of}` cannot have options of its own")).code(E0103).help(format!("`with` works on {}", PRESET_COMMANDS.iter().map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ")));
+            return true;
+        };
+        let mut call = Call { args, ..Call::default() };
+        call.tweak = self.take_tweak(&mut call.args, entry);
+        self.check_args(&of, &call, entry);
+        let spec = match canonical {
+            "line" => self.line_spec(&call).map(PresetSpec::Line),
+            "vline" => self.vline_spec(&call).map(PresetSpec::VLine),
+            _ => self.cresc_spec(&call).map(PresetSpec::Cresc),
+        };
+        self.vars.remove(name);
+        if let Some(spec) = spec {
+            self.presets.insert(name.to_string(), Rc::new(Preset { command: canonical.to_string(), written: of, tweak: call.tweak, spec }));
+        }
+        true
     }
 
     // ── style blocks ───────────────────────────────────────────────────
@@ -1370,12 +1416,13 @@ impl<'l> Parser<'l> {
         self.movement_count += 1;
         self.in_movement = true;
         self.movement_open = self.g(start, start + "#movement".len());
-        let work_vars = self.vars.clone();
-        self.outer_vars = Some(work_vars.keys().cloned().collect());
+        let (work_vars, work_presets) = (self.vars.clone(), self.presets.clone());
+        self.outer_vars = Some(work_vars.keys().chain(work_presets.keys()).cloned().collect());
         let mut inner = Document::default();
         self.top_level_in(&mut inner, End::Char(close));
         self.check_implicit(&inner);
         self.vars = work_vars;
+        self.presets = work_presets;
         self.outer_vars = None;
         self.in_movement = false;
         let title = title.or_else(|| inner.header.iter().find(|(k, _)| k == "title").map(|(_, v)| crate::render::markup_plain(v)));
@@ -3724,6 +3771,20 @@ impl<'l> Parser<'l> {
             items.extend(body.clone());
             return;
         }
+        if let Some(p) = self.presets.get(&name).cloned() {
+            let Some((entry, canonical)) = commands::lookup(&p.command) else { return };
+            let mut call = self.call(entry);
+            call.preset = Some(p.clone());
+            let tweak = match (call.tweak.take(), &p.tweak) {
+                (Some(own), Some(t)) => Some(Box::new(own.within(t))),
+                (own, t) => own.or_else(|| t.clone()),
+            };
+            if let Some(t) = tweak {
+                items.push(self.cmd(Command::TweakNext(t), start));
+            }
+            self.place_command(entry, canonical, &name, call, start, items);
+            return;
+        }
         if matches!(name.as_str(), "textbelow" | "above" | "below" | "expr") {
             let mut call = Call::default();
             if self.peek() == Some('(') {
@@ -3749,7 +3810,7 @@ impl<'l> Parser<'l> {
                 self.error_in(start, start + 1 + name.len(), format!("`#{name}` is now `#{now}`")).code(E0006).label("the old name of the command").suggest(sp, now, "the command was renamed");
                 return;
             }
-            let mut known: Vec<String> = self.vars.keys().cloned().collect();
+            let mut known: Vec<String> = self.vars.keys().chain(self.presets.keys()).cloned().collect();
             known.sort();
             let near_var = closest(&name, &known).map(str::to_string);
             let suggestion = near_var.clone().or_else(|| crate::commands::suggest(&name).map(str::to_string));
@@ -4317,13 +4378,87 @@ impl<'l> Parser<'l> {
             };
         }
         if let Some(a) = call.named("attach").cloned() {
-            spec.notes = self.line_choice(&a, "attach", &["staff", "notes"])? == "notes";
+            spec.notes = Some(self.line_choice(&a, "attach", &["staff", "notes"])? == "notes");
         }
+        for (key, slot) in [("spread", &mut spec.spread), ("repeat", &mut spec.repeat)] {
+            if let Some(a) = call.named(key) {
+                self.typst_markup_arg(TypstKind::Text, a);
+                *slot = Some(Self::line_text(a)).filter(|t| !t.text.trim().is_empty());
+            }
+        }
+        spec.repeat_gap = self.spaces_arg(call, "repeat-gap")?;
+        spec.body = self.line_body(call)?;
         spec.thickness = self.line_thickness(call)?;
         if let Some(a) = call.named("color").cloned() {
             spec.color = Some(self.look_value("lines.color", &a)?);
         }
+        if let Some(PresetSpec::Line(p)) = call.preset.as_deref().map(|p| &p.spec) {
+            spec = spec.over(p);
+        }
         Some(spec)
+    }
+
+    /// The dashes, dots or glyphs of a line; `None` after an error.
+    fn line_body(&mut self, call: &Call) -> Option<LineBody> {
+        let mut body = LineBody {
+            dash_length: self.spaces_arg(call, "dash-length")?,
+            dash_gap: self.spaces_arg(call, "dash-gap")?,
+            dot_gap: self.spaces_arg(call, "dot-gap")?,
+            ..LineBody::default()
+        };
+        if let Some(a) = call.named("dash").cloned() {
+            let list = a.text.strip_prefix('(').and_then(|t| t.strip_suffix(')')).unwrap_or("");
+            let lengths: Vec<&str> = list.split(',').map(str::trim).filter(|t| !t.is_empty()).collect();
+            let fits = |t: &&str| t.parse::<f64>().is_ok_and(|n| n > 0.0 && n < 20.0);
+            if lengths.len() < 2 || lengths.len() % 2 == 1 || !lengths.iter().all(fits) {
+                self.arg_error(&a, format!("`{}` is not a dash pattern", a.text.trim())).help("the lengths of a dash and the gap after it, in staff spaces, as many pairs as you like: `dash: (1.2, 0.3, 0.3, 0.3)`");
+                return None;
+            }
+            body.dash = lengths.iter().map(|t| t.to_string()).collect();
+        }
+        if let Some(a) = call.named("glyph").cloned() {
+            body.glyph = Some(self.glyph_name(a.text.trim().trim_matches('"'), a.start, a.end)?);
+        }
+        Some(body)
+    }
+
+    /// A glyph of the music font by its SMuFL name, or an error at the place given.
+    fn glyph_name(&mut self, name: &str, start: usize, end: usize) -> Option<&'static str> {
+        if let Some(g) = crate::glyphs::GLYPH_NAMES.iter().find(|g| **g == name) {
+            return Some(g);
+        }
+        let near = crate::glyphs::GLYPH_NAMES.iter().map(|g| (commands::distance(g, name), *g)).min().filter(|g| g.0 <= 3).map(|g| g.1);
+        let e = self.error_in(start, end, format!("there is no glyph `{name}`")).code(E0008);
+        let _ = match near {
+            Some(g) => e.help(format!("did you mean `{g}`?")),
+            None => e.help("glyphs go by their SMuFL names, such as `wiggleSawtooth` or `stringsMuteOn`; the documentation lists those Rastrum has"),
+        };
+        None
+    }
+
+    /// The look of a line beside a chord, from the arguments of `#vline(…)`.
+    fn vline_spec(&mut self, call: &Call) -> Option<VLineSpec> {
+        let mut v = VLineSpec::default();
+        if let Some(a) = call.get(0, "style").cloned() {
+            v.style = Some(self.line_choice(&a, "style", LINE_STYLES)?);
+        }
+        for (key, slot) in [("start", &mut v.start_cap), ("end", &mut v.end_cap)] {
+            if let Some(a) = call.named(key).cloned() {
+                *slot = Some(self.line_choice(&a, key, VLINE_CAPS)?);
+            }
+        }
+        if let Some(a) = call.named("side").cloned() {
+            v.right = Some(self.line_choice(&a, "side", &["left", "right"])? == "right");
+        }
+        v.body = self.line_body(call)?;
+        v.thickness = self.line_thickness(call)?;
+        if let Some(a) = call.named("color").cloned() {
+            v.color = Some(self.look_value("lines.color", &a)?);
+        }
+        if let Some(PresetSpec::VLine(p)) = call.preset.as_deref().map(|p| &p.spec) {
+            v = v.over(p);
+        }
+        Some(v)
     }
 
     /// The option `p` of an object, where it holds texts beside or along it
@@ -4501,6 +4636,9 @@ impl<'l> Parser<'l> {
         }
         if let Some(a) = call.named("color").cloned() {
             spec.color = Some(self.look_value("cresc.color", &a)?);
+        }
+        if let Some(PresetSpec::Cresc(p)) = call.preset.as_deref().map(|p| &p.spec) {
+            spec = spec.over(p);
         }
         Some(spec)
     }
@@ -5119,6 +5257,11 @@ impl<'l> Parser<'l> {
         let code = raw.trim().to_string();
         let start = start + raw.len() - raw.trim_start().len();
         let span = self.g(start, start + code.len());
+        if matches!(kind, TypstKind::Text) {
+            for (at, name) in crate::render::markup_glyphs(&code) {
+                self.glyph_name(name, start + at, start + at + name.len());
+            }
+        }
         if !code.is_empty() {
             // A block of the whole work sees what those before it define.
             let sees = if kind == TypstKind::Block && !self.in_movement { self.sources.definitions.len() } else { usize::MAX };
@@ -5431,32 +5574,14 @@ impl<'l> Parser<'l> {
                 Command::LineOpen { id, spec, here: false }
             }
             "endline" => Command::LineClose(call.span_id.clone().or_else(|| call.get(0, "id").map(|a| a.text.clone()))),
-            "vline" => {
-                let mut v = VLineSpec::default();
-                if let Some(a) = call.get(0, "style").cloned() {
-                    v.style = Some(self.line_choice(&a, "style", LINE_STYLES)?);
-                }
-                for (key, slot) in [("start", &mut v.start_cap), ("end", &mut v.end_cap)] {
-                    if let Some(a) = call.named(key).cloned() {
-                        *slot = Some(self.line_choice(&a, key, VLINE_CAPS)?);
-                    }
-                }
-                if let Some(a) = call.named("side").cloned() {
-                    v.right = self.line_choice(&a, "side", &["left", "right"])? == "right";
-                }
-                v.thickness = self.line_thickness(&call)?;
-                if let Some(a) = call.named("color").cloned() {
-                    v.color = Some(self.look_value("lines.color", &a)?);
-                }
-                Command::VLine(v)
-            }
+            "vline" => Command::VLine(self.vline_spec(&call)?),
             "<" => Command::HairpinCresc(call.span_id.clone()),
             ">" => Command::HairpinDim(call.span_id.clone()),
             "!" => Command::HairpinEnd(call.span_id.clone()),
             "cresc" | "dim" => {
                 let id = call.span_id.clone().or_else(|| call.named("id").map(|a| a.text.clone()));
                 let mut spec = self.cresc_spec(&call)?;
-                spec.word = written.to_string();
+                spec.word = call.preset.as_ref().map_or(written, |p| &p.written).to_string();
                 Command::Cresc { cresc: name == "cresc", id, spec: Box::new(spec) }
             }
             "key" => {
@@ -6384,6 +6509,8 @@ struct Call {
     tweak: Tw,
     /// Options were written, if only `scale: 1`.
     options: bool,
+    /// The `#let` whose options these are added to.
+    preset: Option<Rc<Preset>>,
 }
 
 impl Call {
@@ -6397,6 +6524,24 @@ impl Call {
     fn named(&self, key: &str) -> Option<&Arg> {
         self.args.iter().find(|a| a.name.as_deref() == Some(key))
     }
+}
+
+/// The commands that `#let name = line.with(…)` works on.
+pub const PRESET_COMMANDS: &[&str] = &["line", "vline", "cresc", "dim"];
+
+/// A command with options of its own, `#let pressure = line.with(zigzag)`.
+struct Preset {
+    /// The command, and the name it was written by.
+    command: String,
+    written: String,
+    tweak: Tw,
+    spec: PresetSpec,
+}
+
+enum PresetSpec {
+    Line(LineSpec),
+    VLine(VLineSpec),
+    Cresc(CrescSpec),
 }
 
 /// `11pt`, `4mm`, `1.2em` (a bare number is points).
@@ -6415,7 +6560,7 @@ fn parse_text_size(v: &str) -> Option<TextSize> {
 }
 
 /// Line bodies, `#line(dashed)`.
-pub const LINE_STYLES: &[&str] = &["solid", "dashed", "dotted", "wavy", "zigzag"];
+pub const LINE_STYLES: &[&str] = &["solid", "dashed", "dotted", "wavy", "zigzag", "double", "none"];
 /// How `#cresc` and `#dim` are drawn.
 pub const CRESC_FORMS: &[&str] = &["text", "hairpin"];
 /// The line after *cresc.*.

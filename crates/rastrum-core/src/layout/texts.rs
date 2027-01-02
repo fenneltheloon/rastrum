@@ -133,9 +133,9 @@ impl Engraver<'_> {
             }
             let line = |c: &mut Canvas, scope: u32, role: &'static str, t: &LineText| c.markup_in(scope, 0.0, 0.0, &t.text, t.markup, ts.expression_size, "start", "normal", role, "");
             for l in &v.lines {
-                let again = l.spec.text.as_ref().filter(|_| !l.spec.notes && self.st.lines.continuation_text && l.start != l.end).map(lines::continued);
+                let again = l.spec.text.as_ref().filter(|_| l.spec.notes != Some(true) && self.st.lines.continuation_text && l.start != l.end).map(lines::continued);
                 let texts = lines::LineTexts::of(l);
-                for t in [&texts.start, &again, &l.spec.middle, &texts.end].into_iter().flatten().chain(texts.along.iter().map(|a| &a.1)) {
+                for t in [&texts.start, &again, &l.spec.middle, &texts.end].into_iter().flatten().chain(texts.inner()) {
                     line(c, l.spec.scope, "line", t);
                 }
             }

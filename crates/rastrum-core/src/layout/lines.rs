@@ -7,7 +7,8 @@
 //! lane order, so a line started earlier stays nearer the staff.
 
 use super::{ypos, Engraver, SystemPlan};
-use crate::ast::{CrescSpec, LineSpec, LineText, VLineSpec};
+use crate::ast::{CrescSpec, LineBody, LineSpec, LineText, VLineSpec};
+use crate::glyphs::glyph;
 use crate::model::{Event, Hairpin};
 use crate::measure::Text;
 use crate::render::{Canvas, Drawn};
@@ -43,40 +44,62 @@ pub(super) struct Look {
     pub end: String,
     pub t: f64,
     pub color: Option<String>,
+    /// A dash pattern: dash, gap, dash, …
+    dash: Vec<f64>,
+    glyph: Option<&'static str>,
     st: LineStyle,
+}
+
+/// The distance between the two lines of a double line, edge to edge.
+const DOUBLE_GAP: f64 = 0.3;
+
+fn spaces(v: &Option<String>) -> Option<f64> {
+    v.as_deref().and_then(|t| t.parse().ok())
 }
 
 impl Look {
     pub fn of(spec: &LineSpec, st: &LineStyle) -> Look {
+        let l = Look::plain("", spaces(&spec.thickness).unwrap_or(st.thickness), spec.color.as_deref().and_then(Style::color).or_else(|| Style::color(&st.color)), st.clone());
         Look {
-            style: spec.style.clone().unwrap_or_else(|| st.style.clone()),
             start: spec.start_cap.clone().unwrap_or_else(|| st.start.clone()),
             end: spec.end_cap.clone().unwrap_or_else(|| st.end.clone()),
-            t: spec.thickness.as_deref().and_then(|t| t.parse().ok()).unwrap_or(st.thickness),
-            color: spec.color.as_deref().and_then(Style::color).or_else(|| Style::color(&st.color)),
-            st: st.clone(),
+            ..l.with_body(&spec.style, &spec.body)
         }
     }
 
     pub fn of_vertical(spec: &VLineSpec, st: &LineStyle) -> Look {
+        let l = Look::plain("", spaces(&spec.thickness).unwrap_or(st.thickness), spec.color.as_deref().and_then(Style::color).or_else(|| Style::color(&st.color)), st.clone());
         Look {
-            style: spec.style.clone().unwrap_or_else(|| st.style.clone()),
             start: spec.start_cap.clone().unwrap_or_else(|| "none".into()),
             end: spec.end_cap.clone().unwrap_or_else(|| "none".into()),
-            t: spec.thickness.as_deref().and_then(|t| t.parse().ok()).unwrap_or(st.thickness),
-            color: spec.color.as_deref().and_then(Style::color).or_else(|| Style::color(&st.color)),
-            st: st.clone(),
+            ..l.with_body(&spec.style, &spec.body)
         }
+    }
+
+    /// With the style and the body of a line's options.
+    fn with_body(mut self, style: &Option<String>, b: &LineBody) -> Look {
+        let dashes = !b.dash.is_empty() || b.dash_length.is_some() || b.dash_gap.is_some();
+        // (Dashes or dots of its own say what its style is.)
+        self.style = style.clone().unwrap_or_else(|| if dashes { "dashed".into() } else if b.dot_gap.is_some() { "dotted".into() } else { self.st.style.clone() });
+        self.dash = b.dash.iter().filter_map(|d| d.parse().ok()).collect();
+        self.glyph = b.glyph;
+        let st = &mut self.st;
+        for (slot, v) in [(&mut st.dash_length, &b.dash_length), (&mut st.dash_gap, &b.dash_gap), (&mut st.dot_gap, &b.dot_gap)] {
+            *slot = spaces(v).unwrap_or(*slot);
+        }
+        self
     }
 
     /// A plain body (no caps) of `style`, with the dashes and dots of `st`.
     pub fn plain(style: &str, t: f64, color: Option<String>, st: LineStyle) -> Look {
-        Look { style: style.to_string(), start: "none".into(), end: "none".into(), t, color, st }
+        Look { style: style.to_string(), start: "none".into(), end: "none".into(), t, color, dash: vec![], glyph: None, st }
     }
 
     /// How far the body reaches either side of its centre line.
     pub fn half_width(&self) -> f64 {
         let body = match self.style.as_str() {
+            _ if self.glyph.is_some() => self.glyph.map_or(0.0, |g| glyph(g).bbox[3] - glyph(g).bbox[1]) / 2.0,
+            "double" => DOUBLE_GAP / 2.0 + self.t,
             "wavy" | "zigzag" => self.st.wave_height / 2.0 + self.t / 2.0,
             "dotted" => self.dot_radius(),
             _ => self.t / 2.0,
@@ -149,7 +172,33 @@ impl Look {
         let len = (dx * dx + dy * dy).sqrt();
         let u = (dx / len, dy / len);
         let n = (-u.1, u.0);
+        if let Some(name) = self.glyph {
+            self.glyphs(c, name, a, b, len);
+            return;
+        }
         match self.style.as_str() {
+            "none" => {}
+            "double" => {
+                let d = (DOUBLE_GAP + self.t) / 2.0;
+                for d in [-d, d] {
+                    c.line(a.0 + n.0 * d, a.1 + n.1 * d, b.0 + n.0 * d, b.1 + n.1 * d, self.t);
+                }
+            }
+            "dashed" if self.dash.len() > 1 => {
+                // Whole patterns, without the gap after the last, stretched to fit.
+                let whole: f64 = self.dash.iter().sum();
+                let gap = *self.dash.last().unwrap();
+                let k = ((len + gap) / whole).round().max(1.0);
+                let stretch = len / (k * whole - gap);
+                let mut at = 0.0;
+                for (i, d) in (0..k as usize).flat_map(|_| self.dash.iter().enumerate()) {
+                    let to = at + d * stretch;
+                    if i % 2 == 0 {
+                        c.line(a.0 + u.0 * at, a.1 + u.1 * at, a.0 + u.0 * to, a.1 + u.1 * to, self.t);
+                    }
+                    at = to;
+                }
+            }
             "dashed" => {
                 // Dashes that start and end on a dash: stretch the gaps to fit.
                 let (on, off) = (st.dash_length.max(0.05), st.dash_gap.max(0.05));
@@ -215,6 +264,25 @@ impl Look {
             }
             _ => c.line(a.0, a.1, b.0, b.1, self.t),
         }
+    }
+
+    /// A glyph of the music font as often as it goes between `a` and `b`,
+    /// `len` apart, a little wider or narrower to fit.
+    fn glyphs(&self, c: &mut Canvas, name: &str, a: (f64, f64), b: (f64, f64), len: f64) {
+        let g = glyph(name);
+        let advance = if g.advance > 0.05 { g.advance } else { g.width().max(0.2) };
+        let k = (len / advance).round().max(1.0);
+        let sx = len / (k * advance);
+        let mid = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+        // Level, its middle on the line's, then turned about that.
+        let y = mid.1 + (g.bbox[1] + g.bbox[3]) / 2.0;
+        let angle = (b.1 - a.1).atan2(b.0 - a.0).to_degrees();
+        let turn = Tweak { rotate: angle, ..Tweak::default() };
+        c.tweaked((angle.abs() > 0.01).then_some(&turn), None, |c| {
+            for i in 0..k as usize {
+                c.glyph_scaled(name, mid.0 - len / 2.0 + i as f64 * advance * sx, y, sx, 1.0);
+            }
+        });
     }
 
     /// A cap at `p`, `u` pointing out of the line.
@@ -301,12 +369,39 @@ pub(super) struct LineTexts {
     pub start: Option<LineText>,
     pub end: Option<LineText>,
     pub along: Vec<(f64, LineText)>,
+    /// A text repeated over the whole line, and the gap between two.
+    pub repeat: Option<(LineText, f64)>,
+}
+
+/// The gap between two repeated texts, unless the line says.
+const REPEAT_GAP: f64 = 4.0;
+
+/// Words spread evenly over a line. Without a text before them the first
+/// one starts it.
+pub(crate) fn spread_words(t: &Option<LineText>, starts: bool) -> Vec<(f64, LineText)> {
+    let Some(t) = t else { return vec![] };
+    let words: Vec<&str> = t.text.split_whitespace().collect();
+    let n = words.len() as f64;
+    words.iter().enumerate().map(|(k, w)| ((k as f64 + if starts { 0.0 } else { 0.5 }) / n, LineText { text: w.to_string(), markup: t.markup })).collect()
+}
+
+/// A text `width` wide repeated between `a` and `b`, about `gap` apart.
+pub(super) fn repeated((t, gap): &(LineText, f64), width: f64, (a, b): (f64, f64)) -> Vec<Piece> {
+    let n = ((b - a) / (width + gap)).floor().max(1.0);
+    (0..n as usize).map(|k| Piece { x: a + (b - a) * (k as f64 + 0.5) / n, anchor: "middle", w: width, text: t.clone() }).collect()
 }
 
 impl LineTexts {
     pub fn of(l: &crate::model::Line) -> Self {
         let own = l.tweak.as_ref().map(|t| t.texts.clone()).unwrap_or_default();
-        LineTexts { along: own.places().map(|(f, t)| (f, t.clone())).collect(), start: join(own.before, l.spec.text.clone()), end: join(l.spec.end_text.clone(), own.after) }
+        let along = own.places().map(|(f, t)| (f, t.clone())).chain(spread_words(&l.spec.spread, l.spec.text.is_none() && own.before.is_none())).collect();
+        let repeat = l.spec.repeat.clone().map(|t| (t, spaces(&l.spec.repeat_gap).unwrap_or(REPEAT_GAP)));
+        LineTexts { along, repeat, start: join(own.before, l.spec.text.clone()), end: join(l.spec.end_text.clone(), own.after) }
+    }
+
+    /// Those that are not at its ends.
+    pub fn inner(&self) -> impl Iterator<Item = &LineText> {
+        self.along.iter().map(|a| &a.1).chain(self.repeat.iter().map(|r| &r.0))
     }
 }
 
@@ -788,7 +883,7 @@ impl Engraver<'_> {
             ypos(p.unwrap_or(0))
         };
         for (vi, v) in st.voices.iter().enumerate() {
-            for (n, l) in v.lines.iter().enumerate().filter(|(_, l)| l.spec.notes) {
+            for (n, l) in v.lines.iter().enumerate().filter(|(_, l)| l.spec.notes == Some(true)) {
                 let (ea, eb) = (&v.events[l.start], &v.events[l.end]);
                 if eb.measure < m_first || ea.measure > m_last {
                     continue;
@@ -809,13 +904,17 @@ impl Engraver<'_> {
                 look.draw(c, (xa, ya), (xb, yb), starts, ends, toward);
                 // Its texts: above (or below) the line at its start, middle and end.
                 let size = self.st.text.expression_size;
-                let LineTexts { start, end, along } = LineTexts::of(l);
+                let LineTexts { start, end, along, repeat } = LineTexts::of(l);
                 let mut texts = vec![(start, xa, ya, "start", starts), (l.spec.middle.clone(), (xa + xb) / 2.0, (ya + yb) / 2.0, "middle", true), (end, xb, yb, "end", ends)];
                 let stretch = Stretch { si, vi, start: l.start, end: l.end, until: eb.time, xa, xb, x_end, m_first, m_last };
                 for (f, t) in along {
                     if let Some(x) = self.part_x(plan, &stretch, f) {
                         texts.push((Some(t), x, ya + (yb - ya) * (x - xa) / (xb - xa), "middle", true));
                     }
+                }
+                if let Some(r) = &repeat {
+                    let w = Text::line("line", l.spec.scope, &r.0, size).width();
+                    texts.extend(repeated(r, w, (xa, xb)).into_iter().map(|p| (Some(p.text), p.x, ya + (yb - ya) * (p.x - xa) / (xb - xa), "middle", true)));
                 }
                 for (t, x, y, anchor, shown) in texts {
                     if let (Some(t), true) = (&t, shown) {
@@ -839,7 +938,7 @@ impl Engraver<'_> {
                 let k = Self::k(e);
                 let x = self.ex(plan, si, vi, vl.at);
                 let gap = 0.45 * k;
-                let (lx, toward) = if vl.spec.right {
+                let (lx, toward) = if vl.spec.right == Some(true) {
                     let head_right = sh.head_dx.iter().cloned().fold(0.0, f64::max) + sh.head_w;
                     (x + head_right + gap, (-1.0, 0.0))
                 } else {

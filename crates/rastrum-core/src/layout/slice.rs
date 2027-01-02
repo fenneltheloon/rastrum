@@ -440,7 +440,8 @@ impl<'a> Engraver<'a> {
         let spans = v.slurs.iter().copied().chain(v.hairpins.iter().map(|h| (h.start, h.end)));
         // Texts along a line are placed by the time of all of it.
         let lines = v.lines.iter().map(|l| (l.start, l.end, &l.tweak)).chain(v.text_lines.iter().map(|l| (l.start, l.end, &l.tweak)));
-        let spans = spans.chain(lines.filter(|l| tweak::texts(l.2.as_deref()).is_some()).map(|l| (l.0, l.1)));
+        let spread = v.lines.iter().filter(|l| l.spec.spread.is_some()).map(|l| (l.start, l.end));
+        let spans = spans.chain(spread).chain(lines.filter(|l| tweak::texts(l.2.as_deref()).is_some()).map(|l| (l.0, l.1)));
         for (a, b) in spans.filter(|&(a, b)| touches(ev, w, a, b)) {
             lo = lo.min(a);
             hi = hi.max(b + 1);

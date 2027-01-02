@@ -811,7 +811,7 @@ style_group!(SulStyle, "sul", "Sul (string) lines", "Passages on one string, `#s
 });
 
 style_group!(LineStyle, "lines", "Lines", "Lines over the music (`#line`) and beside chords (`#vline`): the defaults for what a line's arguments leave out, and how lines are drawn. Their text is the `line` element." {
-    style: String = s("solid"); "The body of a line: `solid`, `dashed`, `dotted`, `wavy` or `zigzag`."
+    style: String = s("solid"); "The body of a line: `solid`, `dashed`, `dotted`, `wavy`, `zigzag`, `double` or `none`."
     start: String = s("none"); "The cap at the start of a line: `none`, `arrow`, `open-arrow`, `hook` (bent toward the staff), `hook-up`, `hook-down` or `bar`."
     end: String = s("none"); "The cap at the end of a line, as `lines.start`."
     placement: String = s("above"); "The side of the staff a line goes when its placement is `auto`: `above` or `below`. The lower voice of a staff with several voices puts its lines below."

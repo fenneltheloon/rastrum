@@ -582,7 +582,10 @@ impl PartWriter<'_> {
             let start = line_end(l.spec.start_cap.as_deref().unwrap_or(&ls.start), above);
             let end = line_end(l.spec.end_cap.as_deref().unwrap_or(&ls.end), above);
             let own = l.tweak.as_ref().map(|t| t.texts.clone()).unwrap_or_default();
-            self.words_along(at, v, (l.start, l.end), (a.time, b.end()), above, &[], &own);
+            let mut inner = own.clone();
+            inner.along.extend(crate::layout::spread_words(&l.spec.spread, l.spec.text.is_none()).into_iter().map(|(f, t)| ((f * 100.0).to_string(), t)));
+            inner.along.extend(l.spec.repeat.clone().map(|t| ("50".to_string(), t)));
+            self.words_along(at, v, (l.start, l.end), (a.time, b.end()), above, &[], &inner);
             let some = |t: String| Some(t).filter(|t| !t.is_empty());
             let texts = (some(joined(printed(&own.before), printed(&l.spec.text))), printed(&l.spec.middle), some(joined(printed(&l.spec.end_text), printed(&own.after))));
             self.put(at, a.time, Rank::Direction, Some(above), |x| {

@@ -28,6 +28,7 @@ mod diagram;
 mod fingering;
 mod jamb;
 mod lines;
+pub(crate) use lines::spread_words;
 mod slice;
 mod tab;
 mod texts;
@@ -2818,7 +2819,7 @@ impl<'a> Engraver<'a> {
     /// that a system is drawn from its own music alone (see [`slice`]).
     fn compute_whole(&mut self) {
         let voice = |v: &crate::model::Voice| {
-            let shown: Vec<usize> = (0..v.lines.len()).filter(|&i| !v.lines[i].spec.notes).collect();
+            let shown: Vec<usize> = (0..v.lines.len()).filter(|&i| v.lines[i].spec.notes != Some(true)).collect();
             let lanes = lines::span_lanes(&shown.iter().map(|&i| (v.lines[i].start, v.lines[i].end)).collect::<Vec<_>>(), false);
             let mut line_lanes = vec![0; v.lines.len()];
             for (&i, lane) in shown.iter().zip(lanes) {
@@ -6305,7 +6306,7 @@ impl<'a> Engraver<'a> {
         let mut drawn: Vec<(f64, f64, f64, f64, usize, bool)> = vec![];
         for (vi, v) in st.voices.iter().enumerate() {
             drawn.retain(|_| false);
-            let shown: Vec<usize> = (0..v.lines.len()).filter(|&i| !v.lines[i].spec.notes).collect();
+            let shown: Vec<usize> = (0..v.lines.len()).filter(|&i| v.lines[i].spec.notes != Some(true)).collect();
             let lanes: Vec<usize> = shown.iter().map(|&i| self.whole[si][vi].line_lanes[i]).collect();
             let mut order: Vec<usize> = (0..shown.len()).collect();
             order.sort_by_key(|&k| (lanes[k], v.lines[shown[k]].start));
@@ -6335,7 +6336,9 @@ impl<'a> Engraver<'a> {
                 let xb = if ends { self.line_end_x(plan, si, vi, l.end) } else { x_end - 0.5 };
                 // Its texts: the start text (in parentheses after a break), the middle and the end.
                 let size = ts.expression_size;
-                let lines::LineTexts { start, end, along } = lines::LineTexts::of(l);
+                let line_texts = lines::LineTexts::of(l);
+                let inner: Vec<_> = line_texts.inner().cloned().collect();
+                let lines::LineTexts { start, end, along, repeat } = line_texts;
                 let start_text = if starts { start } else { l.spec.text.as_ref().filter(|_| lst.continuation_text).map(lines::continued) };
                 let end_text = end.filter(|_| ends);
                 let width = |t: &crate::ast::LineText| Text::line("line", l.spec.scope, t, size).width();
@@ -6347,18 +6350,22 @@ impl<'a> Engraver<'a> {
                 // The texts along it, in gaps in the line.
                 let stretch = lines::Stretch { si, vi, start: l.start, end: l.end, until: eb.end(), xa, xb, x_end, m_first, m_last };
                 let mut pieces = self.pieces_along(plan, &stretch, &along, &width);
+                if let Some(r) = &repeat {
+                    pieces.extend(lines::repeated(r, width(&r.0), (bx0, bx1)));
+                }
                 if let Some(t) = l.spec.middle.as_ref().filter(|_| !pieces.is_empty()) {
                     pieces.push(lines::Piece { x: (bx0 + bx1) / 2.0, anchor: "middle", w: width(t), text: t.clone() });
                 }
                 let margin = if pieces.iter().map(|p| p.w + 2.0 * gap).sum::<f64>() + 2.0 < bx1 - bx0 { 1.0 + gap } else { 0.0 };
-                lines::settle(&mut pieces, (bx0 + margin, bx1 - margin), 2.0 * gap + 0.5);
+                let first = if l.spec.spread.is_some() && start_text.is_none() && starts { 0.0 } else { margin };
+                lines::settle(&mut pieces, (bx0 + first, bx1 - margin), 2.0 * gap + 0.5);
                 // How far it reaches above (a) and below (b) the line: the
                 // body, the caps and the texts, whose middle sits on the line.
                 let toward = if below { -1.0 } else { 1.0 };
                 let (cap_up, cap_down) = look.cap_reach(toward, starts, ends);
                 let hw = look.half_width();
                 let (mut a, mut b) = (hw.max(cap_up), hw.max(cap_down));
-                for t in [&start_text, &end_text, &l.spec.middle].into_iter().flatten().chain(along.iter().map(|a| &a.1)) {
+                for t in [&start_text, &end_text, &l.spec.middle].into_iter().flatten().chain(&inner) {
                     let e = Text::line("line", l.spec.scope, t, size).extent();
                     a = a.max(e.above - size * 0.35);
                     b = b.max(e.below + size * 0.35);
@@ -7659,12 +7666,19 @@ fn fitted(mut d: ChordDrawn, size: f64, scope: u32) -> ChordDrawn {
 }
 
 /// The music font's glyphs that the chord symbols and numerals among `texts`
-/// draw, by name.
+/// draw, and those that markup names (`#glyph("…")`), by name.
 fn symbol_glyphs(texts: &[TextItem]) -> BTreeMap<String, InlineGlyphs> {
     let mut glyphs = BTreeMap::new();
     for t in texts.iter().filter(|t| t.markup && SymbolKind::is_role(t.role)) {
         for g in t.text.split("#cs-glyph(\"").skip(1).filter_map(|r| r.split('"').next()) {
             glyphs.entry(g.to_string()).or_insert_with(|| inline_glyph(g));
+        }
+    }
+    for t in texts.iter().filter(|t| t.markup && !SymbolKind::is_role(t.role)) {
+        for (_, g) in crate::render::markup_glyphs(&t.text) {
+            if let Some(g) = crate::glyphs::GLYPH_NAMES.iter().find(|n| **n == g) {
+                glyphs.entry(g.to_string()).or_insert_with(|| inline_glyph(g));
+            }
         }
     }
     glyphs

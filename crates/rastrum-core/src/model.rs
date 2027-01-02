@@ -5946,7 +5946,7 @@ mod tests {
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         let v = &s.staves[0].voices[0];
         assert_eq!(v.vlines.len(), 2);
-        assert!(v.vlines[1].spec.right);
+        assert_eq!(v.vlines[1].spec.right, Some(true));
     }
 
     #[test]

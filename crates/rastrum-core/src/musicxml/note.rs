@@ -631,7 +631,7 @@ impl PartWriter<'_> {
     fn vlines(&self, n: &mut Notations, v: &Voice, ei: usize, hi: usize) {
         let last = v.events[ei].heads.len() - 1;
         for l in v.vlines.iter().filter(|l| l.at == ei && !hidden(l.tweak.as_deref())) {
-            let style = l.spec.style.as_deref().unwrap_or(&self.style.lines.style);
+            let style = l.spec.body_style().unwrap_or(&self.style.lines.style);
             let hooked = [&l.spec.start_cap, &l.spec.end_cap].iter().any(|c| c.as_deref().is_some_and(|c| c.starts_with("hook")));
             if matches!(style, "wavy" | "zigzag") {
                 let arrow = |c: &Option<String>| c.as_deref().is_some_and(|c| c.contains("arrow"));

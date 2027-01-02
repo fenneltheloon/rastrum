@@ -556,7 +556,7 @@ impl<'a> Player<'a> {
     /// How much later each note of a spread chord starts.
     fn spread(&self, v: &Voice, ei: usize, len: Frac) -> Vec<Frac> {
         let wavy = |s: Option<&str>| matches!(s.unwrap_or(&self.style.lines.style), "wavy" | "zigzag");
-        let Some(l) = v.vlines.iter().find(|l| l.at == ei && wavy(l.spec.style.as_deref())) else { return vec![] };
+        let Some(l) = v.vlines.iter().find(|l| l.at == ei && wavy(l.spec.body_style())) else { return vec![] };
         let heads = &v.events[ei].heads;
         let down = l.spec.end_cap.as_deref().is_some_and(|c| c.contains("arrow"));
         let each = Frac::new(1, 32).min(len / Frac::int(2 * heads.len().max(1) as i64));
