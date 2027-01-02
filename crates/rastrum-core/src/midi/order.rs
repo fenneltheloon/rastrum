@@ -86,16 +86,17 @@ fn jumps(score: &Score) -> Jumps {
             Mark::Segno => segno = segno.or(Some(score.measure_at(*t))),
             Mark::Coda => codas.push(*t),
             Mark::Text(m) => {
+                let ends = || m.bar.map_or_else(|| ends_with(score, *t), |b| score.bar_text_measure(*t, b.start));
                 let text = plain(&m.text, m.markup).to_lowercase();
                 let starts = |names: &[&str]| names.iter().any(|n| text.starts_with(n));
                 if starts(&["d.c.", "d. c.", "dc al", "da capo"]) {
-                    back.push((ends_with(score, *t), false));
+                    back.push((ends(), false));
                 } else if starts(&["d.s.", "d. s.", "ds al", "dal segno"]) {
-                    back.push((ends_with(score, *t), true));
+                    back.push((ends(), true));
                 } else if starts(&["to coda", "al coda"]) {
-                    out.to_coda.push(ends_with(score, *t));
+                    out.to_coda.push(ends());
                 } else if text.trim_end_matches('.') == "fine" {
-                    out.fine.push(ends_with(score, *t));
+                    out.fine.push(ends());
                 }
             }
             _ => {}

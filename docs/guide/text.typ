@@ -76,6 +76,45 @@ System text is set in `text.tempo-size`, staff text in
 `text.expression-size`. `system: true` turns a `#markup` in a part into
 system text, placed at its note.
 
+= Text at a barline
+<text-at-a-barline>
+Text written right after a barline is attached to the barline, not to a note.
+This is the place for #emph[Fine], #emph[Da Capo] and other directions at the
+end of a section:
+
+```rastrum
+#part(double-bass)[
+  #key(D)
+  d4 e f d | g, a d2 ||_"Fine" a'4 b a g |
+  <d, a' d>2. r4 :|#markup[_Bourrée I\ Da Capo_]
+]
+```
+
+Each form of text works: `:|^"Fine"` above the staff, `:|_"Fine"` below it,
+`:|-"Fine"` and `:|#markup[…]` where automatic placement puts it. A space
+before `#markup` makes no difference, and a barline can carry several texts.
+The text can follow any barline: `|`, `||`, `|.`, `|!`, `|:`, `:|`, `:|:` or
+`#barline(double)`.
+
+The text ends at the barline, as Gould shows it (#emph[Behind Bars], p. 238), and
+its lines are flush right. Between staves that the barline joins, it stops just
+before the line. At a start repeat (`|:`) it starts at the barline.
+`align` chooses another side: with `#markup(align: center)[…]` the text is
+centred on the barline, and with `align: start` it starts there. Where a system
+ends at the barline, the text stays at the end of that system, and text at a
+start repeat goes to the start of the next.
+
+In `#global[ … ]`, or with `system: true`, it is system text at the barline,
+printed once and in every part:
+
+```rastrum
+#global[ *2 ||^#markup[_Fine_] *2 |.^#markup[_D.C. al Fine_] ]
+#part(violin)[ c4 d e f | g1 || e4 d c b | c1 |. ]
+#part(cello)[ c,1 | g'1 || c,2 g' | c,1 |. ]
+```
+
+A cue leaves out the text at the barlines of the part it is taken from.
+
 = `#markup`: Typst markup and options
 <markup-typst-markup-and-options>
 `#markup(options)[content]` sets its content as #strong[Typst markup], so
@@ -120,7 +159,7 @@ brackets (`#markup("dolce")` is an error that shows `#markup[dolce]`).
   [`true` makes text in a part system text],
   [`align`],
   [`start`, `center`, `end`],
-  [text starts at the note (default), is centred on it, or ends at it],
+  [text starts at its note (default), is centred on it, or ends at it; the same #cross-link("/guide/text.typ", reference: <text-at-a-barline>)[at a barline], where `end` is the default],
   [`size`],
   [`11pt`, `4mm`, `1.2em`],
   [text size; `em` is relative to the default size],

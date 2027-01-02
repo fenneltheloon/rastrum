@@ -652,7 +652,8 @@ impl<'a> PartWriter<'a> {
             }
             let sp = if below { self.part.staves.len() - 1 } else { 0 };
             if let Some(xml) = self.mark(sp, mark, below) {
-                self.item(sp, 0, *t, Rank::System, What::Xml(xml));
+                let rank = if matches!(mark, Mark::Text(m) if m.bar.is_some_and(|b| !b.start)) { Rank::End } else { Rank::System };
+                self.item(sp, 0, *t, rank, What::Xml(xml));
             }
         }
         for sp in 0..self.part.staves.len() {
