@@ -44,11 +44,13 @@ The engraver lays the music out before Typst sets the text, so it needs to
 know how wide and how tall each text will be. It knows this for plain text in
 Noto Serif. Where that does not hold (another font, italics, markup, a show
 rule that changes the size or adds a frame), Typst first measures the text as
-it will be set, and the engraver gives it that much room. This covers the texts that share the space above and below the
-staff: staff and system text, tempo and rehearsal marks, the texts of `#line`,
-`#cresc` and technique lines, labels, and harp pedal, drawbar and organ
-markings. The room for lyrics, chord symbols, instrument names, fingerings and
-numbers is still estimated from Noto Serif's widths.
+it will be set, and the engraver gives it that much room. So notes are as far apart as their lyrics
+and chord symbols need in the font you choose, and the staves start where the
+instrument names end. The same goes for Roman numerals, staff and system text, tempo and
+rehearsal marks, the texts of `#line`, `#cresc` and technique lines, labels, and
+harp pedal, drawbar and organ markings. The room for texts of a few letters or
+digits (fingerings, fret numbers, tuplet numbers, bends, tunings) and for the words of figured bass is still
+estimated from Noto Serif's widths.
 
 In Typst, the `styles:` argument still maps a role to extra `text()`
 arguments, below every rule of the score.

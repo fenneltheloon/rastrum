@@ -636,6 +636,8 @@ struct Engraver<'a> {
     /// The widths of the system-wide lines' symbols, for spacing: chord
     /// symbols at the widest of the staves that show them. `None`: on no staff.
     system_chord_widths: Vec<Option<f64>>,
+    /// Room for the instrument names of later systems and of the first.
+    name_widths: [std::cell::OnceCell<f64>; 2],
     /// Whether each of them shows only its bass (see [`Engraver::repeated_bass`]).
     system_chord_bass: Vec<bool>,
     /// The system-wide numerals and figures as drawn, by their place in
@@ -712,7 +714,9 @@ pub fn engrave(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> 
 /// The texts of a score whose measured extents its layout uses, worked out
 /// from the score before anything is spaced (see `texts`).
 pub(crate) fn texts(score: &Score, style: &Style, page: &PageOut, opts: &Options) -> SystemOut {
-    Engraver::new(score, style, page, opts).measured_texts()
+    let mut e = Engraver::new(score, style, page, opts);
+    e.compute_chords();
+    e.measured_texts()
 }
 
 /// What the engraving decides about notes and staves before anything has a
@@ -837,6 +841,7 @@ impl<'a> Engraver<'a> {
             finger_at: Default::default(),
             chords: BTreeMap::new(),
             system_chord_widths: vec![],
+            name_widths: Default::default(),
             system_chord_bass: vec![],
             system_analysis: vec![],
             whole: vec![],
@@ -1903,7 +1908,7 @@ impl<'a> Engraver<'a> {
                     let mut ly: f64 = 0.0;
                     for (verse, l) in e.lyrics.iter().enumerate() {
                         let Some(l) = l else { continue };
-                        let (left, right, at_barline) = lyric_extent(l, lyric_size, sh.head_w, &self.st.lyrics);
+                        let (left, right, at_barline) = lyric_extent(l, verse, lyric_size, sh.head_w, &self.st.lyrics);
                         ly = ly.max(left);
                         lyric_lines.entry((si, verse)).or_default().push((e.time, left, right, at_barline));
                     }
@@ -2310,44 +2315,60 @@ impl<'a> Engraver<'a> {
         })
     }
 
-    fn names_width(&self, first: bool) -> f64 {
-        let mut w: f64 = 0.0;
+    /// The names that a part's staves may have at the start of a system, the
+    /// first one or a later one.
+    fn possible_names(&self, p: &crate::model::Part, first: bool) -> Vec<String> {
+        let slots = self.slots(p, None);
+        let mut times: Vec<Frac> = std::iter::once(Frac::ZERO).chain(p.changes.iter().map(|c| c.time)).collect();
+        let mut names = vec![];
+        if !slots.is_empty() {
+            // Any of the staves may be shown alone, or with others.
+            let mut sets: Vec<Vec<usize>> = std::iter::once(slots.clone()).chain(slots.iter().map(|&s| vec![s])).collect();
+            sets.extend(slots.iter().enumerate().flat_map(|(i, &a)| slots[i + 1..].iter().map(move |&b| vec![a, b])));
+            for t in times {
+                names.extend(sets.iter().flat_map(|set| self.place_names(p, first, t, set)).map(|(_, name)| name));
+            }
+        } else {
+            // Any system may start after an instrument change.
+            names.extend(times.iter().take(if first { 1 } else { usize::MAX }).filter_map(|&t| self.name_of(p, first, t)));
+            // Divided staves: the name and the division.
+            let staves = || p.divisi.iter().filter(|d| d.mode == crate::ast::DivisiMode::Staves);
+            times.extend(staves().map(|d| d.start));
+            let most = staves().map(|d| d.divisions).max().unwrap_or(0);
+            names.extend(times.iter().flat_map(|&t| (0..most).filter_map(move |k| self.divided_name(p, first, t, k))));
+        }
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    /// Call `f` with each line of text that an instrument name may have, in
+    /// every scope and with the fields it may be drawn in.
+    fn each_name_line(&self, first: bool, mut f: impl FnMut(u32, &[(&'static str, FieldValue)], &str)) {
         for p in &self.s.parts {
-            let slots = self.slots(p, None);
-            if !slots.is_empty() {
-                let times = std::iter::once(Frac::ZERO).chain(p.changes.iter().map(|c| c.time));
-                // Any of the staves may be shown alone, or with the others.
-                let sets = std::iter::once(slots.clone()).chain(slots.iter().map(|&s| vec![s])).collect::<Vec<_>>();
-                for (t, set) in times.flat_map(|t| sets.iter().map(move |s| (t, s))) {
-                    for (_, name) in self.place_names(p, first, t, set) {
-                        for line in name.split('\n') {
-                            w = w.max(text_width(line, self.st.text.name_size, false));
-                        }
-                    }
-                }
+            let names = self.possible_names(p, first);
+            if names.is_empty() {
                 continue;
             }
-            // Any system may start after an instrument change.
-            let times = std::iter::once(Frac::ZERO).chain(if first { vec![] } else { p.changes.iter().map(|c| c.time).collect() });
-            for t in times {
-                if let Some(name) = self.name_of(p, first, t) {
-                    for line in name.split('\n') {
-                        w = w.max(text_width(line, self.st.text.name_size, false));
-                    }
-                }
-            }
-            // Divided staves: the name and the division.
-            for d in p.divisi.iter().filter(|d| d.mode == crate::ast::DivisiMode::Staves) {
-                for k in 0..d.divisions {
-                    if let Some(name) = self.divided_name(p, first, d.start, k) {
-                        for line in name.split('\n') {
-                            w = w.max(text_width(line, self.st.text.name_size, false));
-                        }
-                    }
+            let starts = self.s.measures.iter().take(if first { 1 } else { usize::MAX }).map(|m| m.start);
+            let mut scopes: Vec<u32> = starts.flat_map(|t| p.staves.clone().map(move |si| self.scope_at(si, t))).collect();
+            scopes.sort_unstable();
+            scopes.dedup();
+            for name in &names {
+                let fields = self.name_fields(p, first, name);
+                for &scope in &scopes {
+                    name.split('\n').for_each(|line| f(scope, &fields, line));
                 }
             }
         }
-        if w > 0.0 { w + 1.2 } else { 0.0 }
+    }
+
+    fn names_width(&self, first: bool) -> f64 {
+        *self.name_widths[first as usize].get_or_init(|| {
+            let mut w: f64 = 0.0;
+            self.each_name_line(first, |scope, fields, line| w = w.max(Text::plain("name", scope, line, self.st.text.name_size).with(fields).width()));
+            if w > 0.0 { w + 1.2 } else { 0.0 }
+        })
     }
 
     /// How far the staves of a system start from the left margin: room for
@@ -3265,15 +3286,9 @@ impl<'a> Engraver<'a> {
             };
             Spread::between(&mut svg, &mut norm, [(weight, Some(far(0, weight))), (close, (close > 0.0).then(|| far(1, close)))], BY)
         });
-        let mut glyphs = BTreeMap::new();
-        for t in norm.texts.iter().filter(|t| t.markup && SymbolKind::is_role(t.role)) {
-            for g in t.text.split("#cs-glyph(\"").skip(1).filter_map(|r| r.split('"').next()) {
-                glyphs.entry(g.to_string()).or_insert_with(|| inline_glyph(g));
-            }
-        }
         SystemOut {
             dynamics: named_dynamics(&norm.texts, self.st.dynamics.scale),
-            glyphs,
+            glyphs: symbol_glyphs(&norm.texts),
             width,
             height,
             svg,
@@ -5271,7 +5286,7 @@ impl<'a> Engraver<'a> {
                     let symbols: Vec<(usize, &str)> = v.events.iter().enumerate().filter_map(|(ei, e)| Some((ei, e.chord_symbol.as_deref()?))).collect();
                     let above = v.chords.unwrap_or(false);
                     for (k, &(ei, text)) in symbols.iter().enumerate() {
-                        map.insert((si, vi, ei), (self.analysis_symbol(v.symbols, text, symbols.get(k + 1).map(|n| n.1), above), None));
+                        map.insert((si, vi, ei), (self.analysis_symbol(v.symbols, text, symbols.get(k + 1).map(|n| n.1), above, v.events[ei].chord_scope), None));
                     }
                     continue;
                 }
@@ -5281,7 +5296,7 @@ impl<'a> Engraver<'a> {
                     let bass_only = prev.is_some_and(|(pt, p)| self.repeated_bass(p, text, pt, e.time));
                     prev = Some((e.time, text));
                     let shown = if e.cue.is_some() { text.clone() } else { self.written_chord(si, text, e.time) };
-                    map.insert((si, vi, ei), self.chord_pair(si, &shown, e.time, bass_only));
+                    map.insert((si, vi, ei), self.chord_pair(si, &shown, e.time, bass_only, self.event_chord_size(e), e.chord_scope));
                 }
             }
         }
@@ -5297,7 +5312,7 @@ impl<'a> Engraver<'a> {
             if kind != SymbolKind::Chords {
                 let next = s.chords.get(n + 1).filter(|_| s.chord_kinds.get(n + 1) == Some(&kind)).map(|c| c.1.as_str());
                 let above = self.st.symbol_staves(kind, self.part_score()) == ChordStaves::Top;
-                let d = self.analysis_symbol(kind, text, next, above);
+                let d = self.analysis_symbol(kind, text, next, above, self.system_chord_scope(n));
                 widths.push((!staves.is_empty()).then_some(d.width));
                 bass.push(false);
                 analysis.push(Some(d));
@@ -5308,7 +5323,7 @@ impl<'a> Engraver<'a> {
             bass.push(bass_only);
             analysis.push(None);
             let width = |&si: &usize| {
-                let (d, capo) = self.chord_pair(si, &self.written_chord(si, text, *t), *t, bass_only);
+                let (d, capo) = self.system_chord(si, n, bass_only);
                 d.width.max(capo.map_or(0.0, |c| c.width))
             };
             widths.push((!staves.is_empty()).then(|| staves.iter().map(width).fold(0.0, f64::max)));
@@ -5320,11 +5335,11 @@ impl<'a> Engraver<'a> {
 
     /// A Roman numeral or a column of figures, `above` a staff or below it.
     /// `next`: the symbol after it in its line, which may hold its figures.
-    fn analysis_symbol(&self, kind: SymbolKind, text: &str, next: Option<&str>, above: bool) -> ChordDrawn {
+    fn analysis_symbol(&self, kind: SymbolKind, text: &str, next: Option<&str>, above: bool, scope: u32) -> ChordDrawn {
         let held = |row: usize| next.is_some_and(|n| crate::figured_bass::holds(n, row));
         match kind {
             SymbolKind::Figures => crate::figured_bass::render(text, &self.st.figured_bass, self.st.text.expression_size, above, &held),
-            _ => crate::numerals::render(text, &self.st.numerals, self.st.text.numeral_size),
+            _ => fitted(crate::numerals::render(text, &self.st.numerals, self.st.text.numeral_size), self.st.text.numeral_size, scope),
         }
     }
 
@@ -5362,15 +5377,19 @@ impl<'a> Engraver<'a> {
         if cs.repeated_bass != "bass-only" || !crate::chord_symbols::same_but_bass(prev, cur) {
             return false;
         }
+        // (The bar as it is written: a long one may be divided over systems.)
+        let bar = self.s.staves.first().and_then(|st| st.bars.get(st.bar_at(pt)));
         let m = &self.s.measures[self.s.measure_at(pt)];
-        let unit = if cs.repeated_bass_unit == "beats" { 1.0 / m.time.den.max(1) as f64 } else { m.len.f64() };
+        let unit = if cs.repeated_bass_unit == "beats" { 1.0 / m.time.den.max(1) as f64 } else { bar.map_or(m.len, |b| b.len).f64() };
         t.f64() - pt.f64() <= cs.repeated_bass_within * unit + 1e-9
     }
 
     /// A chord symbol drawn for staff `si` at `t`, and the capo chord symbol
-    /// above it when the part has a capo there.
-    fn chord_pair(&self, si: usize, text: &str, t: Frac, bass_only: bool) -> (ChordDrawn, Option<ChordDrawn>) {
-        use crate::chord_symbols::{render, transpose, Context};
+    /// above it when the part has a capo there. They are drawn at `drawn`
+    /// staff spaces, under the rules of `scope`.
+    fn chord_pair(&self, si: usize, text: &str, t: Frac, bass_only: bool, drawn: f64, scope: u32) -> (ChordDrawn, Option<ChordDrawn>) {
+        use crate::chord_symbols::{transpose, Context};
+        let render = |text: &str, cs, size, cx: &Context| fitted(crate::chord_symbols::render(text, cs, size, cx), drawn, scope);
         let cs = &self.st.chords;
         let size = self.st.text.chord_size;
         let st = self.s.staves.get(si);
@@ -5387,6 +5406,16 @@ impl<'a> Engraver<'a> {
                 }
             }
         }
+    }
+
+    /// The `n`th symbol of the system-wide chords, as staff `si` shows it.
+    fn system_chord(&self, si: usize, n: usize, bass_only: bool) -> (ChordDrawn, Option<ChordDrawn>) {
+        let (t, text) = &self.s.chords[n];
+        self.chord_pair(si, &self.written_chord(si, text, *t), *t, bass_only, self.st.text.chord_size, self.system_chord_scope(n))
+    }
+
+    fn system_chord_scope(&self, n: usize) -> u32 {
+        self.s.chord_scopes.get(n).copied().unwrap_or(0)
     }
 
     /// Room a chord symbol of width `w` takes left and right of its note.
@@ -5896,14 +5925,14 @@ impl<'a> Engraver<'a> {
                     let y = lyric_base + verse as f64 * ls * ly.line_height;
                     let x = self.ex(plan, si, vi, ei);
                     let w = self.shapes[si][vi][ei].head_w;
-                    let left = x + w / 2.0 + lyric_start(l, ls, w, ly.melisma_left);
+                    let left = x + w / 2.0 + lyric_start(l, verse, ls, w, ly.melisma_left);
                     let base = ls;
                     let ls = ls * tweak::size(&l.tweak);
-                    let right = left + lyric_width(&l.text, ls);
+                    let right = left + lyric_width(l, verse, ls);
                     // The text, with an undertie for each elision (`~`). A
-                    // single word is anchored where its estimated width
+                    // single word is anchored where an estimated width
                     // matters least: its middle, or its start at a melisma.
-                    let outer = (std::mem::replace(&mut c.scope, l.scope), std::mem::replace(&mut c.fields, vec![("verse", FieldValue::Int(verse as i64 + 1))]));
+                    let outer = (std::mem::replace(&mut c.scope, l.scope), std::mem::replace(&mut c.fields, lyric_fields(verse).to_vec()));
                     let mark = c.mark();
                     let mut px = left;
                     if !l.text.contains('~') {
@@ -5922,7 +5951,7 @@ impl<'a> Engraver<'a> {
                         if !piece.is_empty() {
                             c.text(px, y, piece.to_string(), ls, "start", "normal", "lyric");
                         }
-                        px += text_width(piece, ls, false);
+                        px += lyric_text(l, verse, piece, ls);
                     }
                     c.adjust(&mark, tweak::rest(&l.tweak).as_ref(), Some(((left + right) / 2.0, y)));
                     let ls = base;
@@ -5935,7 +5964,7 @@ impl<'a> Engraver<'a> {
                         let nx = match next {
                             Some((k, n, nl)) if in_sys(n.measure) => {
                                 let nw = self.shapes[si][vi][ei + 1 + k].head_w;
-                                self.ex(plan, si, vi, ei + 1 + k) + nw / 2.0 + lyric_start(nl, ls, nw, ly.melisma_left)
+                                self.ex(plan, si, vi, ei + 1 + k) + nw / 2.0 + lyric_start(nl, verse, ls, nw, ly.melisma_left)
                             }
                             _ => x_end,
                         };
@@ -5980,14 +6009,14 @@ impl<'a> Engraver<'a> {
             row.sort_by(|a, b| a.0.total_cmp(&b.0));
         }
         let mut system_rows: [Vec<ChordItem>; 3] = Default::default();
-        for (n, ((t, text), &kind)) in s.chords.iter().zip(&s.chord_kinds).enumerate().filter(|(_, (_, k))| system_symbols[**k as usize]) {
+        for (n, ((t, _), &kind)) in s.chords.iter().zip(&s.chord_kinds).enumerate().filter(|(_, (_, k))| system_symbols[**k as usize]) {
             let mi = s.measure_at(*t);
             if in_sys(mi) {
                 let (d, capo) = match &self.system_analysis[n] {
                     Some(d) => (d.clone(), None),
-                    None => self.chord_pair(si, &self.written_chord(si, text, *t), *t, self.system_chord_bass[n]),
+                    None => self.system_chord(si, n, self.system_chord_bass[n]),
                 };
-                system_rows[kind as usize].push((self.x_of(plan, *t, mi), d, capo, self.symbol_size(kind), ((si, 0, 0), Drawn::SystemChord(n), s.chord_scopes.get(n).copied().unwrap_or(0))));
+                system_rows[kind as usize].push((self.x_of(plan, *t, mi), d, capo, self.symbol_size(kind), ((si, 0, 0), Drawn::SystemChord(n), self.system_chord_scope(n))));
             }
         }
         // From the staff outwards: figures, which are read with the notes;
@@ -7104,36 +7133,54 @@ fn elision_scale(size: f64) -> f64 {
     size / 4.0 * 1.2
 }
 
-/// Width of a syllable as drawn: each `~` (an elision) is an undertie.
-fn lyric_width(text: &str, size: f64) -> f64 {
-    let parts: Vec<&str> = text.split('~').collect();
-    let ties = (parts.len() - 1) as f64;
-    parts.iter().map(|p| text_width(p, size, false)).sum::<f64>() + ties * glyph("lyricsElision").advance * elision_scale(size)
+/// The field of a syllable's text: its verse, from 1.
+fn lyric_fields(verse: usize) -> [(&'static str, FieldValue); 1] {
+    [("verse", FieldValue::Int(verse as i64 + 1))]
+}
+
+/// Width of a syllable's text, or of the part `text` of it between elisions.
+fn lyric_text(l: &crate::model::Lyric, verse: usize, text: &str, size: f64) -> f64 {
+    Text::plain("lyric", l.scope, text, size).with(&lyric_fields(verse)).width()
+}
+
+/// Width of a syllable, where `width` gives that of a text: each `~` (an
+/// elision) is an undertie.
+fn with_elisions(text: &str, size: f64, width: impl Fn(&str) -> f64) -> f64 {
+    let ties = text.matches('~').count() as f64;
+    text.split('~').map(width).sum::<f64>() + ties * glyph("lyricsElision").advance * elision_scale(size)
+}
+
+/// Width of a syllable as drawn.
+fn lyric_width(l: &crate::model::Lyric, verse: usize, size: f64) -> f64 {
+    with_elisions(&l.text, size, |t| lyric_text(l, verse, t, size))
 }
 
 /// Where a syllable's text starts, relative to the centre of its notehead
 /// (`head_w` wide): centred on the word without its punctuation, or, when
 /// it starts a melisma and `melisma_left` is set, at the left of the note.
-fn lyric_start(l: &crate::model::Lyric, size: f64, head_w: f64, melisma_left: bool) -> f64 {
+fn lyric_start(l: &crate::model::Lyric, verse: usize, size: f64, head_w: f64, melisma_left: bool) -> f64 {
     let size = size * tweak::size(&l.tweak);
     if melisma_left && l.extend_until.is_some() {
         return -head_w / 2.0;
     }
-    let lead: String = l.text.chars().take_while(|c| lyric_punct(*c)).collect();
-    let core = l.text[lead.len()..].trim_end_matches(lyric_punct);
-    if core.is_empty() {
-        return -lyric_width(&l.text, size) / 2.0;
+    let whole = lyric_width(l, verse, size);
+    let lead = l.text.len() - l.text.trim_start_matches(lyric_punct).len();
+    let core = l.text[lead..].trim_end_matches(lyric_punct);
+    if core.is_empty() || core.len() == l.text.len() {
+        return -whole / 2.0;
     }
-    -(lyric_width(&lead, size) + lyric_width(core, size) / 2.0)
+    // The punctuation's share of the width is about the same in every font.
+    let estimate = |t: &str| with_elisions(t, size, |t| text_width(t, size, false));
+    -(estimate(&l.text[..lead]) + estimate(core) / 2.0) * whole / estimate(&l.text)
 }
 
 /// Room a syllable takes left and right of its notehead's centre, with its
 /// verse label and the space its hyphen needs: left, right when the next
 /// syllable is in the same bar, and right when it is after the barline.
-fn lyric_extent(l: &crate::model::Lyric, size: f64, head_w: f64, st: &crate::style::LyricStyle) -> (f64, f64, f64) {
-    let start = lyric_start(l, size, head_w, st.melisma_left);
-    let label = l.label.as_ref().map_or(0.0, |t| text_width(t, size, false) + st.verse_gap);
-    let end = start + lyric_width(&l.text, size * tweak::size(&l.tweak));
+fn lyric_extent(l: &crate::model::Lyric, verse: usize, size: f64, head_w: f64, st: &crate::style::LyricStyle) -> (f64, f64, f64) {
+    let start = lyric_start(l, verse, size, head_w, st.melisma_left);
+    let label = l.label.as_ref().map_or(0.0, |t| lyric_text(l, verse, t, size) + st.verse_gap);
+    let end = start + lyric_width(l, verse, size * tweak::size(&l.tweak));
     if !l.hyphen {
         return (-start + label + LYRIC_PAD, end + LYRIC_PAD, end + LYRIC_PAD);
     }
@@ -7432,6 +7479,32 @@ fn dynamic_layout(d: &str) -> (Vec<(&'static str, f64)>, f64) {
 
 fn dynamic_width(d: &str) -> f64 {
     dynamic_layout(d).1
+}
+
+/// A chord symbol or numeral with the width the host measured, drawn at `size`
+/// staff spaces under the rules of `scope`. Its parts keep their shares of it.
+fn fitted(mut d: ChordDrawn, size: f64, scope: u32) -> ChordDrawn {
+    // (Readings under a numeral are not in its measured width.)
+    let measured = Text::symbol(&d, size, scope).measured().filter(|_| d.width > 0.0 && !d.markup.starts_with("#cs-under"));
+    if let Some(e) = measured {
+        let k = e.width / (d.width * size);
+        d.width *= k;
+        d.root_width *= k;
+        d.lead *= k;
+    }
+    d
+}
+
+/// The music font's glyphs that the chord symbols and numerals among `texts`
+/// draw, by name.
+fn symbol_glyphs(texts: &[TextItem]) -> BTreeMap<String, InlineGlyphs> {
+    let mut glyphs = BTreeMap::new();
+    for t in texts.iter().filter(|t| t.markup && SymbolKind::is_role(t.role)) {
+        for g in t.text.split("#cs-glyph(\"").skip(1).filter_map(|r| r.split('"').next()) {
+            glyphs.entry(g.to_string()).or_insert_with(|| inline_glyph(g));
+        }
+    }
+    glyphs
 }
 
 /// A music font glyph as a small standalone SVG in staff spaces, for chord
