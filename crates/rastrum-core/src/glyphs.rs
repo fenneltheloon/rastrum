@@ -69,7 +69,10 @@ pub struct EngravingDefaults {
     pub tuplet_bracket_thickness: f64,
     pub lyric_line_thickness: f64,
     pub repeat_ending_line_thickness: f64,
-    pub pedal_line_thickness: f64,
+    pub octave_line_thickness: f64,
+    pub text_enclosure_thickness: f64,
+    pub dashed_barline_dash_length: f64,
+    pub dashed_barline_gap_length: f64,
 }
 
 include!(concat!(env!("OUT_DIR"), "/glyph_table.rs"));
@@ -83,6 +86,11 @@ pub struct MusicFont {
     pub key: &'static str,
     pub glyphs: &'static [GlyphData],
     pub defaults: &'static EngravingDefaults,
+    /// The style settings the font recommends values for in its metadata
+    /// (`engravingDefaults`), which go under the score's own style
+    /// (`music.use-font-defaults`). Empty for Bravura: Rastrum's defaults
+    /// are made for it.
+    pub recommended: &'static [(&'static str, f64)],
     /// Glyphs the font lacks, drawn from Bravura instead.
     pub missing: &'static [&'static str],
     /// False when the font came without its SMuFL metadata: bounding boxes
@@ -95,7 +103,7 @@ pub struct MusicFont {
     pub dynamic_kerning: &'static [(&'static str, &'static str, f64)],
 }
 
-static BRAVURA: MusicFont = MusicFont { name: "Bravura", key: "bravura", glyphs: GLYPHS, defaults: &ENGRAVING_DEFAULTS, missing: &[], has_metadata: true, dynamic_kerning: &[] };
+static BRAVURA: MusicFont = MusicFont { name: "Bravura", key: "bravura", glyphs: GLYPHS, defaults: &ENGRAVING_DEFAULTS, recommended: &[], missing: &[], has_metadata: true, dynamic_kerning: &[] };
 
 thread_local! {
     static CURRENT: Cell<&'static MusicFont> = const { Cell::new(&BRAVURA) };
@@ -165,9 +173,10 @@ pub fn try_glyph(name: &str) -> Option<&'static GlyphData> {
     find(current().glyphs).or_else(|| find(GLYPHS))
 }
 
-/// The current font's engraving defaults.
-pub fn defaults() -> &'static EngravingDefaults {
-    current().defaults
+/// The engraving defaults for what has no style setting of its own: the
+/// current font's, or with `music.use-font-defaults` off, Bravura's.
+pub fn defaults(style: &crate::Style) -> &'static EngravingDefaults {
+    if style.music.use_font_defaults { current().defaults } else { BRAVURA.defaults }
 }
 
 /// Load a SMuFL font from its file (OpenType or TrueType; the first font of a
@@ -288,12 +297,14 @@ fn parse(data: &[u8], metadata: Option<&[u8]>, variations: &[Variation], key: &s
         }
     }
     let defaults = engraving_defaults(&meta["engravingDefaults"]);
+    let recommended = if is_bravura(&name) { vec![] } else { recommended(&meta["engravingDefaults"]) };
     let dynamic_kerning = read_dynamic_kerning(&face, sp);
     Ok(MusicFont {
         name: leak(name),
         key: leak(key.to_string()),
         glyphs: Box::leak(glyphs.into_boxed_slice()),
         defaults: Box::leak(Box::new(defaults)),
+        recommended: Box::leak(recommended.into_boxed_slice()),
         missing: Box::leak(missing.into_boxed_slice()),
         has_metadata: meta.is_object(),
         dynamic_kerning: Box::leak(dynamic_kerning.into_boxed_slice()),
@@ -355,7 +366,7 @@ fn engraving_defaults(v: &serde_json::Value) -> EngravingDefaults {
     let mut d = ENGRAVING_DEFAULTS.clone();
     macro_rules! read {
         ($($field:ident = $key:literal),* $(,)?) => {
-            $( if let Some(x) = v[$key].as_f64() { d.$field = x; } )*
+            $( if let Some(x) = length(&v[$key]) { d.$field = x; } )*
         };
     }
     read!(
@@ -368,9 +379,44 @@ fn engraving_defaults(v: &serde_json::Value) -> EngravingDefaults {
         repeat_barline_dot_separation = "repeatBarlineDotSeparation", bracket_thickness = "bracketThickness",
         sub_bracket_thickness = "subBracketThickness", hairpin_thickness = "hairpinThickness",
         tuplet_bracket_thickness = "tupletBracketThickness", lyric_line_thickness = "lyricLineThickness",
-        repeat_ending_line_thickness = "repeatEndingLineThickness", pedal_line_thickness = "pedalLineThickness",
+        repeat_ending_line_thickness = "repeatEndingLineThickness", octave_line_thickness = "octaveLineThickness",
+        text_enclosure_thickness = "textEnclosureThickness", dashed_barline_dash_length = "dashedBarlineDashLength",
+        dashed_barline_gap_length = "dashedBarlineGapLength",
     );
     d
+}
+
+/// A length in a font's `engravingDefaults`; one that cannot be drawn counts
+/// as left out.
+fn length(v: &serde_json::Value) -> Option<f64> {
+    v.as_f64().filter(|x| *x > 0.0)
+}
+
+/// The style settings that a font's `engravingDefaults` give values for.
+const RECOMMENDED: &[(&str, &str)] = &[
+    ("staffLineThickness", "staves.line-thickness"),
+    ("legerLineThickness", "staves.ledger-line-thickness"),
+    ("legerLineExtension", "staves.ledger-line-extension"),
+    ("stemThickness", "notes.stem-thickness"),
+    ("beamThickness", "beams.thickness"),
+    ("beamSpacing", "beams.spacing"),
+    ("slurEndpointThickness", "slurs.endpoint-thickness"),
+    ("slurMidpointThickness", "slurs.midpoint-thickness"),
+    ("tieEndpointThickness", "slurs.tie-endpoint-thickness"),
+    ("tieMidpointThickness", "slurs.tie-midpoint-thickness"),
+    ("thinBarlineThickness", "barlines.thin-thickness"),
+    ("thickBarlineThickness", "barlines.thick-thickness"),
+    ("barlineSeparation", "barlines.separation"),
+    ("repeatBarlineDotSeparation", "barlines.repeat-dot-separation"),
+    ("bracketThickness", "brackets.thickness"),
+    ("hairpinThickness", "dynamics.hairpin-thickness"),
+    ("tupletBracketThickness", "tuplets.bracket-thickness"),
+    ("lyricLineThickness", "lyrics.extender-thickness"),
+];
+
+/// The values a font gives for them. One it leaves out stays Rastrum's.
+fn recommended(v: &serde_json::Value) -> Vec<(&'static str, f64)> {
+    RECOMMENDED.iter().filter_map(|(key, setting)| Some((*setting, length(&v[*key])?))).collect()
 }
 
 /// Rounded to 1/1000 staff space, as build.rs writes Bravura's table.
@@ -470,6 +516,32 @@ mod tests {
         // Bravura is not variable: an axis is an error.
         let e = load_instance(&font, Some(&meta), &parse_variations(&["wght: 500".into()]).unwrap()).unwrap_err();
         assert!(e.contains("not a variable font"), "{e}");
+    }
+
+    #[test]
+    fn a_fonts_own_line_weights() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/bravura");
+        let font = std::fs::read(dir.join("Bravura.otf")).unwrap();
+        let mut meta: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("bravura_metadata.json")).unwrap()).unwrap();
+        assert!(load(&font, Some(meta.to_string().as_bytes())).unwrap().recommended.is_empty(), "Rastrum's settings are made for Bravura");
+        meta["fontName"] = "Light".into();
+        meta["engravingDefaults"] = serde_json::json!({ "staffLineThickness": 0.09, "stemThickness": 0.08, "hairpinThickness": -1, "octaveLineThickness": 0.07 });
+        let light = load(&font, Some(meta.to_string().as_bytes())).unwrap();
+        let svg = |set: &str| {
+            let src = format!("#set music(font: \"Light\"{set})\n#part(violin)[ #ottava(1) c'''4 d e f |. ]");
+            let opts = crate::Options { music_font: Some(light.key.into()), ..Default::default() };
+            crate::engrave(&src, &opts).unwrap().systems[0].svg.clone()
+        };
+        let has = |svg: &str, w: &str| svg.contains(&format!("stroke-width=\"{w}\""));
+        let own = svg("");
+        assert!(has(&own, "0.09") && has(&own, "0.08") && has(&own, "0.07"), "{own}");
+        let off = svg(", use-font-defaults: false");
+        assert!(has(&off, "0.11") && has(&off, "0.12") && !has(&off, "0.09") && !has(&off, "0.07"), "{off}");
+        // The score's setting wins, and what the font leaves out, or gives a
+        // value that cannot be drawn, stays Rastrum's.
+        let set = svg(")\n#set notes(stem-thickness: 0.2");
+        assert!(has(&set, "0.09") && has(&set, "0.2") && !has(&set, "0.08"), "{set}");
+        assert_eq!(light.recommended, [("staves.line-thickness", 0.09), ("notes.stem-thickness", 0.08)]);
     }
 
     #[test]

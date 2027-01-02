@@ -828,7 +828,7 @@ impl<'a> Engraver<'a> {
             st: style,
             page,
             o: opts,
-            ed: defaults(),
+            ed: defaults(style),
             shapes: vec![],
             beams: vec![],
             units: vec![],
@@ -3659,7 +3659,7 @@ impl<'a> Engraver<'a> {
         let tts = ed.thin_thick_barline_separation;
         match kind {
             BarType::Single => c.line(x - thin / 2.0, y0, x - thin / 2.0, y1, thin),
-            BarType::Dashed => c.dashed(x, y0, x, y1, thin, 0.5, 0.25),
+            BarType::Dashed => c.dashed(x, y0, x, y1, thin, ed.dashed_barline_dash_length, ed.dashed_barline_gap_length),
             BarType::Invisible => {}
             BarType::Double => {
                 c.line(x - thin / 2.0, y0, x - thin / 2.0, y1, thin);
@@ -3701,7 +3701,7 @@ impl<'a> Engraver<'a> {
         let sub_bracket = |c: &mut Canvas, shown: &[usize]| {
             let (top, bot) = self.reach(mids, shown);
             let x = x0 - self.bracket_space() + 0.35;
-            let w = 0.16;
+            let w = self.ed.sub_bracket_thickness;
             c.rect(x, top, w, bot - top);
             c.rect(x, top, 0.9, w);
             c.rect(x, bot - w, 0.9, w);
@@ -3748,7 +3748,8 @@ impl<'a> Engraver<'a> {
             let has_brace = s.parts[a..=b].iter().any(places::braced);
             let bx = x0 - 0.7 - t - if has_brace { bw + 0.4 } else { 0.0 };
             c.rect(bx, top - 0.25, t, bot - top + 0.5);
-            let sc = t / 0.5;
+            // The tips are drawn to fit the font's own bracket.
+            let sc = t / crate::glyphs::current().defaults.bracket_thickness;
             c.glyph_scaled("bracketTop", bx, top - 0.25, sc, sc);
             c.glyph_scaled("bracketBottom", bx, bot + 0.25, sc, sc);
         }
@@ -6275,12 +6276,12 @@ impl<'a> Engraver<'a> {
                 let ly = y - size * 0.35;
                 if xb > lx {
                     if l.role == "barre" && sty.barre.line == "solid" {
-                        c.line(lx, ly, xb, ly, OCTAVE_LINE);
+                        c.line(lx, ly, xb, ly, self.ed.octave_line_thickness);
                     } else {
-                        c.dashed(lx, ly, xb, ly, OCTAVE_LINE, 0.6, 0.4);
+                        c.dashed(lx, ly, xb, ly, self.ed.octave_line_thickness, 0.6, 0.4);
                     }
                     if ends_here && l.role == "barre" {
-                        c.line(xb, ly, xb, ly + 0.8, OCTAVE_LINE);
+                        c.line(xb, ly, xb, ly + 0.8, self.ed.octave_line_thickness);
                     }
                 }
                 c.adjust(&mark, l.tweak.as_deref(), None);
@@ -6461,16 +6462,16 @@ impl<'a> Engraver<'a> {
                 }
                 // The line leaves from the top edge of an 8 above the staff,
                 // the base of one below it (Gould, p. 28).
-                let edge = if o > 0 { -g.bbox[3] * k + OCTAVE_LINE / 2.0 } else { -g.bbox[1] * k - OCTAVE_LINE / 2.0 };
+                let edge = if o > 0 { -g.bbox[3] * k + self.ed.octave_line_thickness / 2.0 } else { -g.bbox[1] * k - self.ed.octave_line_thickness / 2.0 };
                 (x + 0.3, y + edge)
             };
             // One short note still gets a corner, to show that it is alone
             // under the line (Gould, p. 31).
             let xb = xb.max(lx + 0.6);
-            c.dashed(lx, ly, xb, ly, OCTAVE_LINE, 0.6, 0.4);
+            c.dashed(lx, ly, xb, ly, self.ed.octave_line_thickness, 0.6, 0.4);
             if !continues {
                 let hook = if o > 0 { 0.8 } else { -0.8 };
-                c.line(xb, ly, xb, ly + hook, OCTAVE_LINE);
+                c.line(xb, ly, xb, ly + hook, self.ed.octave_line_thickness);
             }
             c.adjust(&mark, own.map(Tweak::rest).as_ref(), None);
             c.link_to(from, (si, va, a), Drawn::Ottava);
@@ -6738,7 +6739,7 @@ impl<'a> Engraver<'a> {
                         Some(bx) => (bx, "middle"),
                         None => (x, "start"),
                     };
-                    let (stroke, pad_x) = (0.16, 0.4);
+                    let (stroke, pad_x) = (self.ed.text_enclosure_thickness, 0.4);
                     let (left, right) = span_of(x, w, anchor);
                     // The enclosure's reach around the text.
                     let (xa, xb, desc) = match Enclosure::around(shape, extent, size, stroke, pad_x) {
@@ -7239,7 +7240,6 @@ fn metronome_glyph(log: u8) -> &'static str {
     }
 }
 
-const OCTAVE_LINE: f64 = 0.16;
 /// The frame of a registration and its padding left and right.
 const REGISTRATION_STROKE: f64 = 0.12;
 const REGISTRATION_PAD: f64 = 0.6;
@@ -8688,6 +8688,7 @@ mod tests {
             glyphs: Box::leak(letters.into_boxed_slice()),
             defaults: glyphs::bravura().defaults,
             missing: &[],
+            recommended: &[],
             has_metadata: true,
             dynamic_kerning: &[("dynamicForte", "dynamicForte", -0.5)],
         }));

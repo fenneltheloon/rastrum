@@ -243,7 +243,7 @@ impl Engraver<'_> {
             }
             Mark::Rehearsal(label, shape, scope) => {
                 let shape = shape.as_deref().unwrap_or(&self.st.marks.rehearsal_enclosure);
-                c.enclosed_text(*scope, 0.0, 0.0, label.as_str(), ts.rehearsal_size, "start", "bold", "rehearsal", shape, 0.16, 0.4);
+                c.enclosed_text(*scope, 0.0, 0.0, label.as_str(), ts.rehearsal_size, "start", "bold", "rehearsal", shape, self.ed.text_enclosure_thickness, 0.4);
             }
             Mark::Text(m) => {
                 let size = self.markup_size(m, ts.tempo_size);
