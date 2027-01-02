@@ -34,6 +34,7 @@ impl Engraver<'_> {
             self.each_name_line(first, |scope, fields, line| all.with_fields(fields, |c| c.text_in(scope, 0.0, 0.0, line, self.st.text.name_size, "start", "normal", "name")));
         }
         self.system_symbol_texts(&mut all);
+        self.measured_volta_texts(&mut all);
         for (_, mark) in &self.s.marks {
             self.mark_texts(&mut all, mark);
         }
@@ -86,6 +87,10 @@ impl Engraver<'_> {
                 for l in &e.labels {
                     c.text_in(e.scope, 0.0, 0.0, l.as_str(), ts.label_size, "start", "normal", "label");
                 }
+                for t in e.tweaks.iter().filter(|t| matches!(t.0, Obj::Dynamic(_))) {
+                    let size = self.dynamic_text_size(Some(&t.1), self.st.dynamics.scale * Self::k(e));
+                    t.1.texts.all().for_each(|t| c.markup_in(e.scope, 0.0, 0.0, &t.text, t.markup, size, "start", "normal", "dynamics", ""));
+                }
                 for m in &e.texts {
                     let size = self.markup_size(m, ts.expression_size);
                     if m.role == "registration" {
@@ -129,8 +134,9 @@ impl Engraver<'_> {
             }
             let line = |c: &mut Canvas, scope: u32, role: &'static str, t: &LineText| c.markup_in(scope, 0.0, 0.0, &t.text, t.markup, ts.expression_size, "start", "normal", role, "");
             for l in &v.lines {
-                let again = l.spec.text.as_ref().filter(|_| !l.spec.notes && self.st.lines.continuation_text && l.start != l.end).map(lines::continued);
-                for t in [&l.spec.text, &again, &l.spec.middle, &l.spec.end_text].into_iter().flatten() {
+                let again = l.spec.text.as_ref().filter(|_| l.spec.notes != Some(true) && self.st.lines.continuation_text && l.start != l.end).map(lines::continued);
+                let texts = lines::LineTexts::of(l);
+                for t in [&texts.start, &again, &l.spec.middle, &texts.end].into_iter().flatten().chain(texts.inner()) {
                     line(c, l.spec.scope, "line", t);
                 }
             }
@@ -138,16 +144,24 @@ impl Engraver<'_> {
                 let t = lines::CrescTexts::of(h, &self.st.cresc);
                 let again = t.word.as_ref().filter(|_| self.st.cresc.continuation_text && h.start != h.end).map(lines::continued);
                 let scope = h.look.as_ref().map_or(0, |l| l.scope);
-                for t in [t.start, again, t.middle, t.end].into_iter().flatten().chain(t.spread) {
+                for t in [t.start, again, t.middle, t.end].into_iter().flatten().chain(t.spread).chain(t.along.into_iter().map(|a| a.1)) {
                     line(c, scope, "cresc", &t);
                 }
             }
+            for h in v.hairpins.iter().filter(|h| !lines::cresc_in_text(h, &self.st.cresc)) {
+                let (role, scope) = self.hairpin_role((si, vi), h);
+                lines::HairpinTexts::of(h, &self.st.cresc).all().for_each(|t| line(c, scope, role, t));
+            }
+            self.measured_object_texts(c, v);
             for l in v.text_lines.iter().filter(|l| self.text_line_shown(si, l)) {
                 let label = self.text_line_label(l);
+                let size = self.text_line_size(l);
+                for t in tweak::texts(l.tweak.as_deref()).into_iter().flat_map(|t| t.all()) {
+                    c.markup_in(l.scope, 0.0, 0.0, &t.text, t.markup, size, "start", "normal", Self::text_line_role(l), "");
+                }
                 if label.is_empty() {
                     continue;
                 }
-                let size = self.text_line_size(l);
                 if l.start != l.end {
                     c.text_in(l.scope, 0.0, 0.0, techniques::continued(&label), size, "start", "normal", l.role);
                 }

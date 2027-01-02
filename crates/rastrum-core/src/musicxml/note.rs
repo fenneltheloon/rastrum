@@ -1,6 +1,7 @@
 //! Notes and rests, with what belongs to them: ties, slurs, tuplets, beams,
 //! articulations, techniques, fingerings and lyrics.
 
+use super::directions::text_of;
 use super::part::{decimal, hidden, side, PartWriter};
 use super::spans::Kind;
 use super::xml::Xml;
@@ -10,7 +11,7 @@ use crate::instruments::{Family, Notehead};
 use crate::model::{Dir, EvKind, Event, GraceNote, Head, Staff, Voice};
 use crate::pitch::{Interval, Pitch, STEP_NAMES};
 use crate::style::Style;
-use crate::tweak::{Obj, Tweak};
+use crate::tweak::{self, Obj, Tweak};
 
 /// What an event has to know about those before it in its voice.
 #[derive(Debug)]
@@ -631,7 +632,7 @@ impl PartWriter<'_> {
     fn vlines(&self, n: &mut Notations, v: &Voice, ei: usize, hi: usize) {
         let last = v.events[ei].heads.len() - 1;
         for l in v.vlines.iter().filter(|l| l.at == ei && !hidden(l.tweak.as_deref())) {
-            let style = l.spec.style.as_deref().unwrap_or(&self.style.lines.style);
+            let style = l.spec.body_style().unwrap_or(&self.style.lines.style);
             let hooked = [&l.spec.start_cap, &l.spec.end_cap].iter().any(|c| c.as_deref().is_some_and(|c| c.starts_with("hook")));
             if matches!(style, "wavy" | "zigzag") {
                 let arrow = |c: &Option<String>| c.as_deref().is_some_and(|c| c.contains("arrow"));
@@ -660,11 +661,14 @@ impl PartWriter<'_> {
     }
 
     /// The slide of an event to the next note: its element, line and text.
-    fn slide_of<'e>(&'e self, e: &'e Event) -> Option<(&'static str, &'static str, &'e str)> {
+    fn slide_of(&self, e: &Event) -> Option<(&'static str, &'static str, String)> {
         let ts = &self.style.techniques;
         e.techniques.iter().enumerate().find_map(|(k, (t, _))| match t {
             Technique::Slide { wavy, text, .. } if !hidden(e.tweak(Obj::Technique(k))) => {
                 let text = text.as_deref().unwrap_or(&ts.slide_text);
+                let own = tweak::texts(e.tweak(Obj::Technique(k))).cloned().unwrap_or_default();
+                let own = own.before.iter().chain(own.along.iter().map(|a| &a.1)).map(text_of).chain((!text.is_empty()).then(|| text.to_string())).chain(own.after.iter().map(text_of));
+                let text = own.filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" ");
                 let line = if wavy.unwrap_or(ts.slide_style == "wavy") { "wavy" } else { "solid" };
                 // A glissando sounds the notes between, a slide glides.
                 Some((if line == "wavy" || text.starts_with("gliss") { "glissando" } else { "slide" }, line, text))
@@ -696,7 +700,7 @@ impl PartWriter<'_> {
             let number = self.slide_number(sp, vi, hi);
             let attrs = [("type", "start"), ("number", number.as_str()), ("line-type", line)];
             if hi == 0 && !text.is_empty() {
-                n.own.leaf(name, &attrs, text);
+                n.own.leaf(name, &attrs, &text);
             } else {
                 n.own.empty(name, &attrs);
             }

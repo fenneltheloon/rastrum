@@ -36,3 +36,15 @@ of a command. Rastrum tells you when it does:
 #let turn = [ c8 d e f ]
 #part(violin)[ turn ]
 ```)
+
+= Line types
+<line-types>
+`#let` also names a line with options of its own, from `line`, `vline`, `cresc` or
+`dim`:
+
+```rastrum
+#let pressure = line.with(zigzag, text: "press.")
+#part(violin)[ #pressure[ c4 d e f ] | #pressure(text: "più press.")[ g4 a b c ] |. ]
+```
+
+See #cross-link("/guide/lines.typ", reference: <line-types-of-your-own>)[Line types of your own].

@@ -84,6 +84,11 @@
           "captures": {"1": {"name": "variable.parameter.option.rastrum"}, "2": {"name": "punctuation.separator.rastrum"}}
         },
         {
+          "comment": "A place along a line as a name, `#dynamic(along: (25%: \"poco\"))[<]`.",
+          "match": "(?<![A-Za-z0-9_.])(\\d+(?:\\.\\d+)?%)\\s*(:)",
+          "captures": {"1": {"name": "variable.parameter.option.rastrum"}, "2": {"name": "punctuation.separator.rastrum"}}
+        },
+        {
           "name": "support.function.command.rastrum",
           "match": "(?<![A-Za-z0-9_-])[A-Za-z_][A-Za-z0-9_.-]*(?=\\()"
         },
@@ -113,6 +118,19 @@
       },
       "end": "(?<=\\])",
       "patterns": [{"include": "#let-body"}]
+    },
+    "let-with": {
+      "comment": "A line with options of its own: `#let pressure = line.with(zigzag)`.",
+      "begin": "(#let)\\b\\s*([A-Za-z_][A-Za-z0-9_-]*)\\s*(=)\\s*([A-Za-z_][A-Za-z0-9_-]*)\\.(with)(?=\\()",
+      "beginCaptures": {
+        "1": {"name": "keyword.control.rastrum"},
+        "2": {"name": "variable.other.rastrum"},
+        "3": {"name": "keyword.operator.assignment.rastrum"},
+        "4": {"name": "support.function.command.rastrum"},
+        "5": {"name": "support.function.command.rastrum"}
+      },
+      "end": "(?<=\\))",
+      "patterns": [{"include": "#arguments"}]
     },
     "let-body": {
       "comment": "It may hold numerals and figures too.",
@@ -399,10 +417,25 @@
         {"include": "#music"}
       ]
     },
+    "touching-markup": {
+      "comment": "`p#[*dolce*]`, `-#[*più*]p`.",
+      "begin": "(-?)(#)(?=\\[)",
+      "beginCaptures": {"1": {"name": "keyword.operator.placement.rastrum"}, "2": {"name": "punctuation.definition.content.begin.rastrum"}},
+      "end": "(?<=\\])(?:((?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]?|[<>])(?![A-Za-z0-9])(@[A-Za-z0-9_-]+)?)?",
+      "endCaptures": {"1": {"name": "support.function.dynamic.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}},
+      "patterns": [{"include": "#content"}]
+    },
+    "touching-dynamic": {
+      "comment": "After a text in quotes, `\"più\"p`, and a hairpin there, `p\"dolce\"<`.",
+      "match": "(?<=\")((?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]?|[<>])(?=[\\s()\\[\\]|#@\"~^_-]|$)(@[A-Za-z0-9_-]+)?",
+      "captures": {"1": {"name": "support.function.dynamic.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}}
+    },
     "bare-dynamic": {
       "patterns": [
+        {"include": "#touching-markup"},
+        {"include": "#touching-dynamic"},
         {
-          "match": "(?<![^\\s()\\[\\]|])(!?(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]?)(@[A-Za-z0-9_-]+)?(?=[\\s()\\[\\]|#]|$)",
+          "match": "(?<![^\\s()\\[\\]|])(!?(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>]?)(@[A-Za-z0-9_-]+)?(?=[\\s()\\[\\]|#\"]|$)",
           "captures": {"1": {"name": "support.function.dynamic.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}}
         },
         {
@@ -444,7 +477,7 @@
       "patterns": [
         {
           "comment": "A command glued to the note or command before it (`c4#p`, `f#text[x]`) is an error: they need a space. A text may touch a barline (`|.#markup[x]`).",
-          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(?!(?<=[|][.!])#(?:markup|text)\\b)(#(?:attacca|ending|finger|fingering|manual|mark|markup|pedals|rehearsal|stops|tempo|text|volta))(?=[(\\[])",
+          "begin": "(?<=[A-Za-z0-9#',.!?*>~])(?!(?<=[|][.!])#(?:markup|text)\\b)(#(?:attacca|dynamic|ending|finger|fingering|manual|mark|markup|pedals|rehearsal|stops|tempo|text|volta))(?=[(\\[])",
           "beginCaptures": {"1": {"name": "invalid.illegal.missing-space.rastrum"}},
           "end": "(?<=\\])|(?<=\\))(?!\\[)",
           "patterns": [{"include": "#arguments"}, {"include": "#content"}]
@@ -467,6 +500,13 @@
         {
           "name": "invalid.illegal.missing-space.rastrum",
           "match": "(?<=[A-Za-z0-9#',.!?*>~])(?!(?<=[|][.!])#(?:markup|text)\\b)#(?:!?(?:p{1,6}|f{1,6}|mp|mf|sfz?|sffz|sfpp?|sfzp|fp|fz|rfz?|n|pf)[<>](?:@[A-Za-z0-9_-]+)?|!?[A-Za-z0-9_][A-Za-z0-9_-]*|[<>!](?:@[A-Za-z0-9_-]+)?)"
+        },
+        {
+          "comment": "A dynamic or a hairpin in the brackets, `#dynamic(after: \"dolce\")[p]`.",
+          "begin": "(#dynamic)(?=[(\\[])",
+          "beginCaptures": {"1": {"name": "support.function.command.rastrum"}},
+          "end": "(?<=\\])|(?<=\\))(?!\\[)",
+          "patterns": [{"include": "#arguments"}, {"include": "#dynamics-body"}]
         },
         {
           "comment": "Commands whose brackets hold text.",
@@ -509,6 +549,13 @@
           "match": "(#[<>!])(@[A-Za-z0-9_-]+)?",
           "captures": {"1": {"name": "support.function.hairpin.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}}
         },
+        {
+          "comment": "One of the score's own, with options: `#pressure(text: \"more\")[ c4 d ]`.",
+          "begin": "(#[A-Za-z_][A-Za-z0-9_-]*)(@[A-Za-z0-9_-]+)?(?=\\()",
+          "beginCaptures": {"1": {"name": "support.function.command.rastrum"}, "2": {"name": "entity.name.tag.span.rastrum"}},
+          "end": "(?<=\\))",
+          "patterns": [{"include": "#arguments"}]
+        },
         {"name": "support.function.command.rastrum", "match": "#[A-Za-z0-9_][A-Za-z0-9_-]*"},
         {
           "comment": "`c4fermata`",
@@ -517,7 +564,7 @@
         },
         {
           "name": "support.function.command.rastrum",
-          "match": "(?<![A-Za-z0-9_#@-])(?:accent|acciaccatura|accidental|anacrusis|appoggiatura|attacca|autobeam|bar-count|bar-length|bar-number|bar-repeat|barline|barre|beam|beamgroups|beaming|bend|break|breath|breathe|cadenza|caesura|capo|clef|coda|count|cresc|cue|decresc|dim|divisi|dots|bellows-close|bellows-open|downbow|drawbars|ending|endline|fermata|figured-bass|figures|finger|fingering-diagram|fingering|flag|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|levers|lh|line|linebreak|loco|lv|manual|marcato|mark|markup|meter|mordent|nobeam|note|notehead|numeral|numerals|only|open|ossia|ottava|palm-mute|partial|ped|pedal|pedals|pedup|percent|pickup|extension|position|prall|prebend|registration|rehearsal|repeat-bars|rest|retake|rh|salzedo|segno|slashed-grace|slashes|slide|slur|snap|snappizz|staccatissimo|staccato|stem|stopped|stop-jamb|stops|sul|sustainOff|sustainOn|tab|tablature|tempo|tenuto|text|tie|times|tr|transpose|trill|tuning|tuplet|turn|unped|upbow|vibrato|vline|voices|volta)(?![A-Za-z0-9_-])"
+          "match": "(?<![A-Za-z0-9_#@-])(?:accent|acciaccatura|accidental|anacrusis|appoggiatura|attacca|autobeam|bar-count|bar-length|bar-number|bar-repeat|barline|barre|beam|beamgroups|beaming|bend|break|breath|breathe|cadenza|caesura|capo|clef|coda|count|cresc|cue|decresc|dim|divisi|dots|bellows-close|bellows-open|downbow|drawbars|dynamic|ending|endline|fermata|figured-bass|figures|finger|fingering-diagram|fingering|flag|flageolet|gliss|glissando|grace|hand|harmonic|head|instrument-change|key|let-ring|levers|lh|line|linebreak|loco|lv|manual|marcato|mark|markup|meter|mordent|nobeam|note|notehead|numeral|numerals|only|open|ossia|ottava|palm-mute|partial|ped|pedal|pedals|pedup|percent|pickup|extension|position|prall|prebend|registration|rehearsal|repeat-bars|rest|retake|rh|salzedo|segno|slashed-grace|slashes|slide|slur|snap|snappizz|staccatissimo|staccato|stem|stopped|stop-jamb|stops|sul|sustainOff|sustainOn|tab|tablature|tempo|tenuto|text|tie|times|tr|transpose|trill|tuning|tuplet|turn|unped|upbow|vibrato|vline|voices|volta)(?![A-Za-z0-9_-])"
         }
       ]
     },
@@ -535,6 +582,13 @@
           "contentName": "string.quoted.double.markup.rastrum",
           "patterns": [{"name": "constant.character.escape.rastrum", "match": "\\\\."}]
         },
+        {
+          "comment": "A text that touches a dynamic: `-\"più\"f`, at the end of a hairpin `-!\"più\"f`. What touches it from behind is a string.",
+          "name": "support.function.hairpin.rastrum",
+          "match": "-!(?=\"|#\\[)"
+        },
+        {"include": "#touching-markup"},
+        {"include": "#touching-dynamic"},
         {
           "begin": "([\\^_-])(#(?:markup|text|fingering-diagram|fingering|finger))(?=[(\\[])",
           "beginCaptures": {
@@ -694,6 +748,7 @@
         {"include": "#comments"},
         {"include": "#typst-block"},
         {"include": "#let"},
+        {"include": "#let-with"},
         {"include": "#rules"},
         {"include": "#lyrics"},
         {"include": "#chords"},

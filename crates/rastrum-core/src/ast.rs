@@ -507,6 +507,13 @@ impl Technique {
     pub fn to_next(&self) -> bool {
         matches!(self, Technique::Slide { .. } | Technique::Bend { .. })
     }
+    /// The rules in music it is under (see [`ScopeNode`]).
+    pub fn scope(&self) -> u32 {
+        match self {
+            Technique::Slide { scope, .. } | Technique::SlideIn { scope, .. } | Technique::SlideOut { scope, .. } | Technique::Bend { scope } | Technique::BendBy { scope, .. } | Technique::PreBend { scope, .. } => *scope,
+            Technique::Harmonic(_) | Technique::LetRing => 0,
+        }
+    }
     /// It belongs to the end of the note, so to the last of the tied notes a
     /// long note is written as (else to the first).
     pub fn at_end(&self) -> bool {
@@ -704,7 +711,7 @@ pub enum Command {
     HairpinCresc(Option<String>),
     HairpinDim(Option<String>),
     HairpinEnd(Option<String>),
-    /// `#cresc(…)`, `#dim(…)`, and `#<(…)`, `#>(…)` with options: a
+    /// `#cresc(…)`, `#dim(…)`, and `#dynamic(…)[<]`, `#dynamic(…)[>]` with options: a
     /// crescendo or diminuendo with its look. It starts and ends as a
     /// hairpin does (by name, at a dynamic or `!`).
     Cresc { cresc: bool, id: Option<String>, spec: Box<CrescSpec> },
@@ -824,6 +831,18 @@ pub struct LineText {
     pub markup: bool,
 }
 
+/// The body of a line beyond its style: lengths in staff spaces, as written.
+#[derive(Clone, Debug, Default, PartialEq, Hash)]
+pub struct LineBody {
+    /// A dash pattern of its own: the lengths of a dash, a gap, a dash, …
+    pub dash: Vec<String>,
+    pub dash_length: Option<String>,
+    pub dash_gap: Option<String>,
+    pub dot_gap: Option<String>,
+    /// A glyph of the music font repeated along it, by its SMuFL name.
+    pub glyph: Option<&'static str>,
+}
+
 /// How a line looks, from the arguments of `#line(…)`. `None` and empty
 /// values fall back to the `lines` style group.
 #[derive(Clone, Debug, Default, PartialEq, Hash)]
@@ -838,10 +857,17 @@ pub struct LineSpec {
     pub text: Option<LineText>,
     pub middle: Option<LineText>,
     pub end_text: Option<LineText>,
+    /// Words spread evenly along it, broken at spaces.
+    pub spread: Option<LineText>,
+    /// A text repeated along it, and the gap between two of them in staff
+    /// spaces, as written.
+    pub repeat: Option<LineText>,
+    pub repeat_gap: Option<String>,
+    pub body: LineBody,
     pub placement: Placement,
     /// `attach: notes`: drawn from notehead to notehead, angled if the
     /// notes are; `attach: staff` (the default): level, outside the staff.
-    pub notes: bool,
+    pub notes: Option<bool>,
     /// Thickness in staff spaces, as written (`0.2`).
     pub thickness: Option<String>,
     /// A Typst colour, as written.
@@ -851,7 +877,7 @@ pub struct LineSpec {
 }
 
 /// How a crescendo or diminuendo written `#cresc(…)` or `#dim(…)` (or
-/// `#<(…)`, `#>(…)`) looks. `None` falls back to the `cresc` style group.
+/// `#dynamic(…)[<]`, `#dynamic(…)[>]`) looks. `None` falls back to the `cresc` style group.
 #[derive(Clone, Debug, Default, PartialEq, Hash)]
 pub struct CrescSpec {
     /// `text` (*cresc. - - -*) or `hairpin`.
@@ -892,10 +918,108 @@ pub struct VLineSpec {
     /// Caps at the top and the bottom.
     pub start_cap: Option<String>,
     pub end_cap: Option<String>,
+    pub body: LineBody,
     /// `left` (the default) or `right` of the chord.
-    pub right: bool,
+    pub right: Option<bool>,
     pub thickness: Option<String>,
     pub color: Option<String>,
+}
+
+impl VLineSpec {
+    /// Its style, as what it means: a row of arpeggio signs is a wavy line.
+    pub fn body_style(&self) -> Option<&str> {
+        self.body.glyph.filter(|g| g.contains("rpeggiato")).map(|_| "wavy").or(self.style.as_deref())
+    }
+}
+
+impl LineBody {
+    /// These options, and those of `base` for what they leave out.
+    pub fn over(self, base: &Self) -> Self {
+        LineBody {
+            dash: if self.dash.is_empty() { base.dash.clone() } else { self.dash },
+            dash_length: self.dash_length.or_else(|| base.dash_length.clone()),
+            dash_gap: self.dash_gap.or_else(|| base.dash_gap.clone()),
+            dot_gap: self.dot_gap.or_else(|| base.dot_gap.clone()),
+            glyph: self.glyph.or_else(|| base.glyph),
+        }
+    }
+}
+
+/// The style and body of a line over those of another: a style of its own
+/// replaces the other's pattern or glyph, and the other way round.
+fn body_over((style, body): (Option<String>, LineBody), base: (&Option<String>, &LineBody)) -> (Option<String>, LineBody) {
+    if style.is_some() {
+        let of_base = LineBody { dash: vec![], glyph: None, ..base.1.clone() };
+        return (style, body.over(&of_base));
+    }
+    if body.glyph.is_some() || !body.dash.is_empty() {
+        return (None, body);
+    }
+    (base.0.clone(), body.over(base.1))
+}
+
+impl LineSpec {
+    /// These options, and those of `base` for what they leave out.
+    pub fn over(self, base: &Self) -> Self {
+        let (style, body) = body_over((self.style, self.body), (&base.style, &base.body));
+        LineSpec {
+            style,
+            start_cap: self.start_cap.or_else(|| base.start_cap.clone()),
+            end_cap: self.end_cap.or_else(|| base.end_cap.clone()),
+            text: self.text.or_else(|| base.text.clone()),
+            middle: self.middle.or_else(|| base.middle.clone()),
+            end_text: self.end_text.or_else(|| base.end_text.clone()),
+            spread: self.spread.or_else(|| base.spread.clone()),
+            repeat: self.repeat.or_else(|| base.repeat.clone()),
+            repeat_gap: self.repeat_gap.or_else(|| base.repeat_gap.clone()),
+            body,
+            placement: if self.placement == Placement::Auto { base.placement } else { self.placement },
+            notes: self.notes.or_else(|| base.notes),
+            thickness: self.thickness.or_else(|| base.thickness.clone()),
+            color: self.color.or_else(|| base.color.clone()),
+            scope: self.scope,
+        }
+    }
+}
+
+impl VLineSpec {
+    /// These options, and those of `base` for what they leave out.
+    pub fn over(self, base: &Self) -> Self {
+        let (style, body) = body_over((self.style, self.body), (&base.style, &base.body));
+        VLineSpec {
+            style,
+            start_cap: self.start_cap.or_else(|| base.start_cap.clone()),
+            end_cap: self.end_cap.or_else(|| base.end_cap.clone()),
+            body,
+            right: self.right.or_else(|| base.right),
+            thickness: self.thickness.or_else(|| base.thickness.clone()),
+            color: self.color.or_else(|| base.color.clone()),
+        }
+    }
+}
+
+impl CrescSpec {
+    /// These options, and those of `base` for what they leave out.
+    pub fn over(self, base: &Self) -> Self {
+        CrescSpec {
+            form: self.form.or_else(|| base.form.clone()),
+            style: self.style.or_else(|| base.style.clone()),
+            text: self.text.or_else(|| base.text.clone()),
+            word: self.word,
+            poco: self.poco.or_else(|| base.poco.clone()),
+            middle: self.middle.or_else(|| base.middle.clone()),
+            middle_at: self.middle_at.or_else(|| base.middle_at.clone()),
+            spread: self.spread.or_else(|| base.spread.clone()),
+            end_text: self.end_text.or_else(|| base.end_text.clone()),
+            thickness: self.thickness.or_else(|| base.thickness.clone()),
+            dash_length: self.dash_length.or_else(|| base.dash_length.clone()),
+            dash_gap: self.dash_gap.or_else(|| base.dash_gap.clone()),
+            dot_gap: self.dot_gap.or_else(|| base.dot_gap.clone()),
+            parentheses: self.parentheses.or_else(|| base.parentheses),
+            color: self.color.or_else(|| base.color.clone()),
+            scope: self.scope,
+        }
+    }
 }
 
 /// A harp pedal setting or change: `#pedals("cs f")`, `#pedals(auto)`.

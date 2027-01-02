@@ -652,7 +652,7 @@ pub struct Hairpin {
     pub cresc: bool,
     /// Where it starts in the source (`-<`, `#cresc`).
     pub span: Span,
-    /// How it looks, for `#cresc(…)` and `#dim(…)` (and `#<(…)` with
+    /// How it looks, for `#cresc(…)` and `#dim(…)` (and `#dynamic(…)[<]` with
     /// options); `None`: a plain hairpin, `-<`.
     pub look: Option<Box<ast::CrescSpec>>,
     /// The options every object takes.
@@ -779,6 +779,9 @@ pub struct BarCount {
     pub every: Option<u32>,
     pub from: u32,
     pub parens: Option<bool>,
+    /// The number of its first bar and how many bars it counts, where this
+    /// is a stretch of it with texts along it.
+    pub whole: Option<(u32, u32)>,
     pub scope: u32,
     /// Where it starts in the source.
     pub span: Span,
@@ -3527,7 +3530,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 Item::Cmd { cmd, span } => self.command(cmd.clone(), *span, tweak),
                 // Attached to what comes next: the next spacer, or the line's end.
-                Item::Unattached { cmd, span } => self.pending_cmds.push((cmd.clone(), *span, None)),
+                Item::Unattached { cmd, span } => self.pending_cmds.push((cmd.clone(), *span, tweak)),
                 Item::Only { parts, items, .. } => {
                     if *parts == self.cx.part_score {
                         self.run(items);
@@ -3751,7 +3754,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 self.open_lines.push(OpenLine { role, label, scope, start: first, before, span, tweak });
             }
             Command::CountStart { every, from, parens, scope } => {
-                self.open_counts.push(BarCount { start: self.time, end: self.time, every, from, parens, scope, span, tweak });
+                self.open_counts.push(BarCount { start: self.time, end: self.time, every, from, parens, whole: None, scope, span, tweak });
             }
             Command::CountEnd => {
                 if let Some(mut c) = self.open_counts.pop() {
@@ -5946,7 +5949,7 @@ mod tests {
         assert!(d.iter().all(|d| !d.is_error()), "{d:?}");
         let v = &s.staves[0].voices[0];
         assert_eq!(v.vlines.len(), 2);
-        assert!(v.vlines[1].spec.right);
+        assert_eq!(v.vlines[1].spec.right, Some(true));
     }
 
     #[test]

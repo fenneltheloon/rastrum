@@ -122,6 +122,34 @@ const CASES: &[(&str, &str, &str)] = &[
     ("c4 #numeral(color: red)[V7] d", "color", "variable.parameter.option"),
     ("c4 #numeral(color: red)[V7] d", "V7", "string.unquoted.numeral"),
     ("c4 #figures[6 [5]] d", "6 ", "string.unquoted.numeral"),
+    ("c4 #dynamic(along: (25%: \"poco\", 75%: [_molto_]))[<] d", "75%", "variable.parameter.option"),
+    ("c4 #dynamic(along: (25%: \"poco\", 75%: [_molto_]))[<] d", "\"poco\"", "string.quoted.double"),
+    ("c4 #dynamic(along: (25%: \"poco\", 75%: [_molto_]))[<] b", "b", "variable.parameter.pitch"),
+    ("c4 #dynamic(before: \"più\")[p] d", "before", "variable.parameter.option"),
+    ("c4 #dynamic(before: \"più\")[mf] d", "mf", "support.function.dynamic"),
+    ("c4#dynamic(before: \"più\")[p] d", "#dynamic", "invalid.illegal"),
+    // A text that touches a dynamic.
+    ("c4-p\"dolce\" d", "-p", "support.function.dynamic"),
+    ("c4-p\"dolce\" d", "\"dolce\"", "string.quoted.double"),
+    ("c4-\"più\"f d", "più", "string.quoted.double"),
+    ("c4-\"più\"f d", "f", "support.function.dynamic"),
+    ("c4-!\"più\"ff d", "ff", "support.function.dynamic"),
+    ("c4-p\"dolce\"<@a d", "<", "support.function.dynamic"),
+    ("c4-p\"dolce\"<@a d", "@a", "entity.name.tag.span"),
+    ("c4-#[*a b*]p d", "*a b*", "string.unquoted.content"),
+    ("c4-#[*a b*]p d", "p", "support.function.dynamic"),
+    ("c4-p#[_a b_] d", "_a b_", "string.unquoted.content"),
+    ("c4-p#[_a b_] d", "d", "variable.parameter.pitch"),
+    ("#dynamics[ s2 \"più\"f | s1 ]", "f", "support.function.dynamic"),
+    ("#dynamics[ s2 p\"dolce\" | s1 ]", "p", "support.function.dynamic"),
+    ("c4^\"a\" d", "d", "variable.parameter.pitch"),
+    // Lines of one's own.
+    ("#let pressure = line.with(zigzag, text: \"x\")\nc4", "line", "support.function.command"),
+    ("#let pressure = line.with(zigzag, text: \"x\")\nc4", "pressure", "variable.other"),
+    ("#let pressure = line.with(zigzag, text: \"x\")\nc4", "zigzag", "support.constant.property-value"),
+    ("#let pressure = line.with(zigzag, text: \"x\")\nb4", "b", "variable.parameter.pitch"),
+    ("#pressure(text: \"more\")[ c4 d ]", "text", "variable.parameter.option"),
+    ("#pressure(text: \"more\")[ c4 d ]", "d", "variable.parameter.pitch"),
     // Notes and what is attached to them.
     ("fs4", "s", "constant.character.accidental"),
     ("f#4", "#", "constant.character.accidental"),
@@ -164,7 +192,7 @@ const CASES: &[(&str, &str, &str)] = &[
     ("g4 ped (d e)", "(", "keyword.operator.slur"),
     ("g4 #ped(scale: 1.2) d", "scale", "variable.parameter.option"),
     ("g4 #p (d e)", "(", "keyword.operator.slur"),
-    ("g4 #p(rotate: 0.2rad) d", "0.2rad", "constant.numeric"),
+    ("g4 #dynamic(rotate: 0.2rad)[p] d", "0.2rad", "constant.numeric"),
     ("g4 #fermata(long) d", "long", "support.constant.property-value"),
     ("<c #accidental(dx: -1)[ef]>", "dx", "variable.parameter.option"),
     ("<c #accidental(dx: -1)[g-3 gs]~>4 d", "g", "variable.parameter.pitch"),
@@ -255,7 +283,7 @@ fn highlights_every_command() {
         } else if c.takes_args() && !["set", "show"].contains(&n) {
             check(format!("c4 #{n}(deadbeef) d"), "deadbeef", &["support.constant.property-value", "entity.name.type.label"]);
         }
-        if c.body == Body::Text && !["lyrics", "lyric", "chord-symbol", "numeral", "figures"].contains(&n) {
+        if c.body == Body::Text && !["lyrics", "lyric", "chord-symbol", "numeral", "figures", "dynamic"].contains(&n) {
             check(format!("c4 #{n}[deadbeef] d"), "deadbeef", &["string.unquoted.content"]);
         }
     }

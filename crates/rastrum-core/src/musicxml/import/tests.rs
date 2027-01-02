@@ -85,6 +85,37 @@ fn what_is_on_the_notes_comes_back() {
 }
 
 #[test]
+fn texts_beside_objects_come_back() {
+    for (music, back) in [
+        ("c4-\"più\"p d-f\"dolce\" e-\"sub.\"p\"espr.\" f", r#"c4-"più"p d-f"dolce" e-"sub."p"espr." f"#),
+        ("c4 #dynamic(before: \"poco\", after: \"molto\")[<] d e-! f", r#"c4 #dynamic(before: "poco", after: "molto")[<] d e-! f"#),
+        ("c4 #line(dashed, before: \"a\", after: \"b\") d e #endline f", r#"c4 #line(dashed, text: "a", end-text: "b") d e #endline f"#),
+        ("c4 #ped(before: \"con\", after: \"sempre\") d e #pedup(after: \"senza\") f", r#"c4 #ped(before: "con", after: "sempre") d e #pedup(after: "senza") f"#),
+    ] {
+        let source = format!("#part(violin)[ {music} |. ]");
+        there_and_back(&source);
+        let i = imported(&exported(&source));
+        assert!(i.source.contains(back), "{back}\n{}", i.source);
+    }
+    // Bold words, and words that have nothing to do with the dynamic.
+    let of = |types: &str| {
+        let d = format!("<direction placement='below'>{types}</direction>");
+        music(&imported(&score("<part-name>Oboe</part-name>", &format!("<measure number='1'>{START}{d}{}</measure>", note("C5", 16, "whole", "")))))
+    };
+    let dynamic = "<direction-type><dynamics><p/></dynamics></direction-type>";
+    assert_eq!(of(&format!("<direction-type><words font-weight='bold'>più</words></direction-type>{dynamic}")), "c1-#[*più*]p |");
+    assert_eq!(of(&format!("{dynamic}</direction><direction placement='below'><direction-type><words>dolce</words></direction-type>")), r#"c1_"dolce"-p |"#);
+}
+
+#[test]
+fn texts_of_objects_are_written() {
+    let x = exported("#part(violin)[ #slur(before: \"a1\", along: \"a2\", after: \"a3\")[ c4 d e f ] | c4 #slide(before: \"b1\", along: \"b2\") g #slide(out: down, after: \"b3\") <c e>2 #vline(before: \"c1\", after: \"c2\") |: #volta(1, before: \"d1\", after: \"d2\") g1 :| #count(1, before: \"e1\", after: \"e2\")[ a1 | b ] |. ]");
+    for t in [">a1<", ">a2<", ">a3<", ">b1 b2<", ">b3<", ">c1<", ">c2<", ">d1 1. d2<", ">e1 (1)<", ">(2) e2<"] {
+        assert!(x.contains(t), "{t}");
+    }
+}
+
+#[test]
 fn lyrics_stop_with_their_verse() {
     let word = |n: u32, t: &str| format!(r#"<lyric number="{n}"><syllabic>single</syllabic><text>{t}</text></lyric>"#);
     let bars = format!(

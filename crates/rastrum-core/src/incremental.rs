@@ -418,8 +418,26 @@ mod tests {
 ]
 "##;
 
+    /// The same with texts beside and along the spanners.
+    const TEXTS: &str = r##"#part(violin)[
+  #line(dashed@)[ c'4 d e f | g a b c | d c b a | g f e d | c1 ] | #vibrato(wide@)[ c4 d e f | g a b c | d1 | c ] |
+  c4-p #dynamic(dashed@)[<] d e f | g a b c | d1 | c1 | c-f | c4 #cresc(solid@) d e f | g a b c | d1 | c1 | c-f |
+  #sul(g@)[ c,4 d e f | g a b c | c1 | c ] | #ottava(1@) c'4 d e f | g a b c | c1 | c | #ottava(0) c,1 | c-! |
+  c4 #dynamic(text-position: inline@)[>] d e f | g a b c | d1 | c1 | c | #dynamic(before: "più", after: "dolce")[pp] c |.
+]
+#part(viola)[
+  #slur(height: 2@)[ c'4 d e f | g a b c | d c b a | g f e d ] | c4 #ped(dy: 0@) d e f | g a b c | c1 | c4 #pedup(after: "x") d e f | c4 #slide(wavy@) g2. | #count(2@)[ c1 | c | c | c ] |
+  <c e g>4 #vline(wavy@) d e f |: #volta(1@) g a b c | c1 :| #volta(2) c1 | c | c | c | c |.
+]
+#part(guitar)[ #palm-mute(hide: false@)[ e8 e e e e e e e | e e e e e e e e | e1 | e | e | e ] | e1 |. ]
+"##;
+
     #[test]
     fn systems_are_drawn_from_their_slice_as_from_the_whole_score() {
+        for w in [30.0, 45.0, 70.0] {
+            let (out, _) = checked(&TEXTS.replace("@", r##", before: "b", after: [_a_], along: (20%: "m", 70%: [*n*])"##), &width(w));
+            assert!(out.systems.iter().flat_map(|s| &s.texts).filter(|t| t.text == "*n*").count() >= 8);
+        }
         for w in [30.0, 45.0, 70.0, 120.0] {
             let (out, _) = checked(LONG, &width(w));
             assert!(w > 100.0 || out.systems.len() > 3);

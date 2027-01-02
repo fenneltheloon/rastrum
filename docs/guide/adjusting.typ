@@ -12,7 +12,7 @@ accent, and `c4 #accent(scale: 1.4)` is a larger one:
 ```rastrum
 #part(violin)[
   c'4 #prall d #prall(scale: 1.4) e #fermata(color: red) d-f |
-  e4 #accent(placement: below) d #p(parentheses: true) c2 #tie(dashed) |
+  e4 #accent(placement: below) d #dynamic(parentheses: true)[p] c2 #tie(dashed) |
   c1 |.
 ]
 ```
@@ -47,7 +47,7 @@ To change every object of a kind instead, use a
 ```rastrum
 #part(flute)[
   c'4 #trill(rotate: -15deg) d #turn(scale: (x: 1.6, y: 1)) e-f #text(rotate: -10deg, color: blue)[dolce] f |
-  #mark(scale: 1.3, color: maroon)[B] g4 #mordent(dx: 0.8) f #p(opacity: 40%) e2 #fermata(dy: -1) |.
+  #mark(scale: 1.3, color: maroon)[B] g4 #mordent(dx: 0.8) f #dynamic(opacity: 40%)[p] e2 #fermata(dy: -1) |.
 ]
 ```
 

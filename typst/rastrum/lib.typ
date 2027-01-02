@@ -366,6 +366,10 @@
   h((g.width - g.left - g.ink) * u)
 }
 
+/// A music font glyph for markup text (`#glyph("stringsMuteOn")`), as large as
+/// it is on the staff times `scale`, and in the colour of the text.
+#let _staff-glyph(g, sp, scale) = text(size: 4 * sp * float(scale), _cs-glyph(g))
+
 /// `body` at `scale`, its baseline raised by `dy` (negative: lowered).
 #let _cs-raise(dy, scale, body) = context {
   let size = text.size
@@ -600,6 +604,7 @@
   let own-args = if own != "" { eval("(" + own + ",)", scope: scope) } else { (:) }
   let names = (:)
   for (name, g) in dynamics { names.insert(name, _inline-dynamic(g, sp)) }
+  names.insert("glyph", (name, scale: 100%) => _staff-glyph(glyphs.at(name), sp, scale))
   names += scope
   if t.role in ("chord", "numeral", "figured-bass") { names += _chord-scope(glyphs) }
   let inner = _music-symbols(text(..own-args, if markup { eval(t.text, mode: "markup", scope: names) } else { t.text }))

@@ -23,6 +23,58 @@ Dynamics go on a line below the staff, aligned to the notehead and kept clear
 of low notes. On vocal staves they go above, out of the way of the lyrics; turn
 this off with `#set dynamics(vocal-above: false)`.
 
+== Text beside a dynamic
+<text-beside-a-dynamic>
+Text that touches a dynamic goes beside it: in front of it, #emph[più f], or behind
+it, #emph[p dolce]. Write it in quotes, with no space on either side:
+
+```rastrum
+#part(violin)[
+  c4 d-p"dolce" e f | g-"più"f a b c | c,1-"sub."p | d2-mf"espr."< e | f1-!"molto"f |.
+]
+```
+
+The `-` comes first, before the text, as it does before a dynamic. The text is
+part of the dynamic only where the two touch: `c4-"dolce"-p` is a staff text and a
+dynamic, each in its own place.
+
+In quotes the text is printed as written. For Typst markup, write it in `#[…]`,
+as in `c4-p#[*dolce*]` or `c4-#[#smallcaps[più]]f`. (The `#` is needed, since
+`c8-p[` starts a beam.) The text is italic already, so `_…_` in it is upright.
+
+The dynamic stays centred on its note and the texts go round it (#emph[Behind Bars],
+p. 107). Where dynamics follow each other closely, the notes move apart to make
+room for their texts. A hairpin that starts on the dynamic starts after its text,
+and one that ends there stops before it. At the end of a system, a dynamic moves
+to the left to make room for the text behind it.
+
+On a #link(<marks-between-notes>)[dynamics line] the marks need no `-`, with text
+or without: `#dynamics[ "più"f 2 2 | p"dolce" ]`.
+
+These texts, and those #link(<text-on-a-hairpin>)[on hairpins], are the `dynamics` element. Style them
+with a show rule:
+
+```rastrum
+#show dynamics: set text(fill: maroon)
+#part(violin)[ c4-p"dolce" d e f | g1 |. ]
+```
+
+== A dynamic with options
+<a-dynamic-with-options>
+`#dynamic(…)[…]` is the long form of a dynamic or a hairpin, and the one that
+takes options. The brackets hold what it is: `p`, `mf` or any other dynamic, or
+`<` or `>` for a hairpin. `before:` and `after:` are the texts of the shorthand,
+`parentheses:` puts the mark in parentheses, and
+#cross-link("/guide/adjusting.typ")[Adjusting one object] has the options that every
+object takes:
+
+```rastrum
+#part(viola)[
+  c4 #dynamic(parentheses: true)[p] d #dynamic(opening: 2, color: blue)[<] e f | g1 #dynamic(scale: 1.4)[f] |
+  c,2 #dynamic(before: "sempre", after: [*dolce*], placement: above)[pp] d |.
+]
+```
+
 = Hairpins
 <hairpins>
 `-<` starts a crescendo and `->` a diminuendo at the note they are attached to.
@@ -63,15 +115,60 @@ can see they continue.
 
 == Dashed, dotted and parenthesized hairpins
 <dashed-dotted-and-parenthesized-hairpins>
-`#<` and `#>` take options for how the hairpin is drawn: its style (`solid`,
+`#dynamic(…)[<]` and `#dynamic(…)[>]` take options for how the hairpin is drawn: its style (`solid`,
 `dashed` or `dotted`), `parentheses: true`, `thickness:` and `color:`:
 
 ```rastrum
 #part(violin)[
-  c4-p #<(dashed) d e f | g1-f | g4 #>(dotted, color: maroon) f e d | c1-p |
-  c4 #<(parentheses: true) d e f | g1-mf |.
+  c4-p #dynamic(dashed)[<] d e f | g1-f | g4 #dynamic(dotted, color: maroon)[>] f e d | c1-p |
+  c4 #dynamic(parentheses: true)[<] d e f | g1-mf |.
 ]
 ```
+
+== Text on a hairpin
+<text-on-a-hairpin>
+A hairpin takes text before it, after it and anywhere along it. `along:` gives
+each text its place, in percent of the hairpin's length. A text alone goes in
+the middle:
+
+```rastrum
+#part(violin)[
+  c4-p #dynamic(along: "molto")[<] d e f | g1-f |
+  g4 #dynamic(along: (20%: "poco", 50%: "a", 80%: "poco"))[>] f e d | c d e d | c1-p |
+  c4 #dynamic(before: "poco", after: [*ancora*])[<] d e f | g a b c | d1-f |.
+]
+```
+
+Texts along a hairpin go outside it, on the side away from the staff: inside it
+they would be hard to read (#emph[Behind Bars], p. 106). Those before and after it are on
+its line, and go outside too where they would leave too little of the hairpin.
+Gould advises against text before or after a hairpin that has a dynamic there,
+since it may seem to belong to the dynamic. Where that matters, use `along:`.
+
+`text-position: inline` opens a gap in the hairpin for its texts instead, at
+the same angle on either side. This is how to write a dynamic on the way (`#mf` is
+a dynamic #cross-link("/guide/text.typ", reference: <dynamics-in-text>)[in text]):
+
+```rastrum
+#part(violin)[
+  c4-p #dynamic(along: (50%: [#mf]), text-position: inline)[<] d e f | g a b c | d1-f |.
+]
+```
+
+`#set dynamics(hairpin-text: inline)` does so for every hairpin. When a hairpin
+crosses a system break, its texts are placed by time, so each stays with its
+music.
+
+The same three options, `before:`, `after:` and `along:`, work on everything else
+that runs over several notes: `#cresc` and `#dim`,
+#cross-link("/guide/lines.typ", reference: <text-on-a-line>)[lines], #cross-link("/guide/fingering.typ")[`#sul` and `#barre`],
+#cross-link("/guide/articulations.typ", reference: <slides-and-vibrato>)[`#vibrato`], `#palm-mute` and `#let-ring` over a passage,
+octave lines (`#ottava`), #cross-link("/guide/slurs.typ", reference: <text-on-a-slur>)[slurs],
+#cross-link("/guide/articulations.typ", reference: <slides-and-vibrato>)[slides],
+#cross-link("/guide/repeats.typ", reference: <first-and-second-endings>)[endings],
+#cross-link("/guide/repeats.typ", reference: <counting-the-repeats>)[counts],
+#cross-link("/guide/marks.typ", reference: <pedalling>)[the pedal] and
+#cross-link("/guide/lines.typ", reference: <vertical-lines>)[vertical lines].
 
 = Cresc. and dim. in words
 <cresc-and-dim-in-words>
@@ -133,6 +230,16 @@ quotes are printed as written; texts in brackets are Typst markup:
 ]
 ```
 
+`before:` adds to the word, and `after:` to the end of the line. `along:` puts
+any number of texts at places of their own, as on
+#link(<text-on-a-hairpin>)[a hairpin]:
+
+```rastrum
+#part(violin)[
+  c4-p #cresc(before: "poco", along: (40%: [#mf], 70%: "molto")) d e f | g a b c | d1-ff |.
+]
+```
+
 On a crescendo in one system, the spread words are spaced evenly along it;
 across a system break they are placed by time, so each word stays with its
 music.
@@ -140,7 +247,8 @@ music.
 == As a hairpin
 <as-a-hairpin>
 `#cresc(hairpin)` and `#dim(hairpin)` draw a hairpin instead, which can be
-`solid`, `dashed` or `dotted`, in `parentheses:`, and coloured:
+`solid`, `dashed` or `dotted`, in `parentheses:`, and coloured. Its texts go where
+#link(<text-on-a-hairpin>)[those of other hairpins] do, without the word #emph[cresc.]:
 
 ```rastrum
 #part(violin)[
@@ -291,16 +399,6 @@ between the first two if it is written before or after all of them. With
 last. Dynamics written on notes, or on a line inside a staff, stay with that
 staff.
 
-= One dynamic or hairpin
-<one-dynamic-or-hairpin>
-A dynamic written with its name takes options, `parentheses` and `placement`
-among them, and so does a hairpin (`opening`, `thickness`). #cross-link("/guide/adjusting.typ")[Adjusting one object]
-has the rest:
-
-```rastrum
-#part(viola)[ c4 #p(parentheses: true) d #<(opening: 2, color: blue) e f | g1 #f(scale: 1.4) |. ]
-```
-
 = Style settings
 <style-settings>
 #table(
@@ -320,6 +418,10 @@ has the rest:
   [gap between meeting hairpins, and between a hairpin and a dynamic],
   [`dynamics.hairpin-lane-gap`],
   [distance between stacked hairpins],
+  [`dynamics.hairpin-text`],
+  [where texts along a hairpin go: `outside` or `inline`],
+  [`dynamics.text-gap`],
+  [gap between a dynamic or hairpin and its texts],
 )
 
 ```rastrum

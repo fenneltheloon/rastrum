@@ -888,6 +888,10 @@ pub fn markup_plain(s: &str) -> String {
                     out.push_str(&name);
                     continue;
                 }
+                if name == "glyph" {
+                    // (About as wide as one.)
+                    out.push_str("oo");
+                }
                 while chars.peek().is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
                     chars.next();
                 }
@@ -1661,6 +1665,22 @@ fn translate_path(d: &str, dx: f64, dy: f64) -> String {
         out.push(' ');
     }
     out.trim_end().to_string()
+}
+
+/// The glyphs named as `#glyph("…")` in Typst markup, and where each name is.
+pub fn markup_glyphs(s: &str) -> Vec<(usize, &str)> {
+    let mut out = vec![];
+    for (i, _) in s.match_indices("glyph(\"") {
+        // (Not `cs-glyph`, or a function of a similar name.)
+        if s[..i].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+            continue;
+        }
+        let at = i + "glyph(\"".len();
+        if let Some(n) = s[at..].find('"') {
+            out.push((at, &s[at..at + n]));
+        }
+    }
+    out
 }
 
 /// The dynamics named as `#p`, `#sfz` … in Typst markup.

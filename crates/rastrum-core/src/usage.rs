@@ -21,7 +21,7 @@ pub const COMMANDS: &[&str] = &[
     "part", "key", "meter", "staff", "tempo", "set", "clef", "markup", "p", "<", ">", "!", "lyrics", "chords",
     // Many scores.
     "fermata", "tuplet", "mark", "voices", "partial", "volta", "cresc", "dim", "grace", "let", "break", "barline",
-    "trill", "staccato", "accent", "tenuto", "marcato", "slur", "tie", "ottava", "ped", "pedup", "include", "global",
+    "trill", "dynamic", "staccato", "accent", "tenuto", "marcato", "slur", "tie", "ottava", "ped", "pedup", "include", "global",
     "acciaccatura", "appoggiatura", "movement", "show", "segno", "coda", "breath", "slide", "dynamics", "line", "endline",
     "8va", "8vb", "cue", "bar-repeat", "slashes", "transpose", 
     "staccatissimo", "mordent", "turn", "prall", "upbow", "downbow", "instrument-change", "harmonic", "caesura", "tab",

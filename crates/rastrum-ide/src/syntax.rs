@@ -227,6 +227,12 @@ impl<'a> Scanner<'a> {
                 if self.peek(0) == b'=' {
                     self.i += 1;
                     self.spaces();
+                    // `line.with(zigzag)`: its options are the arguments.
+                    let of = self.i;
+                    let value = self.ident();
+                    if !self.text(value).ends_with(".with") || self.peek(0) != b'(' {
+                        self.i = of;
+                    }
                 }
             }
             "set" | "show" => {
@@ -312,6 +318,23 @@ pub fn fence_around(text: &str, offset: usize) -> Option<Fence> {
 /// Every command of a file, nested by their bodies.
 pub fn outline(text: &str) -> Vec<Node> {
     Scanner { text, s: text.as_bytes(), i: 0 }.seq(None)
+}
+
+/// What a `#let` gives options of its own, `line` in
+/// `#let pressure = line.with(zigzag)`.
+pub fn preset_of<'a>(text: &'a str, node: &Node) -> Option<&'a str> {
+    let args = node.args.as_ref().filter(|_| node.name == "let")?;
+    let before = text[..args.start.checked_sub(1)?].strip_suffix(".with")?;
+    Some(&before[before.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).map_or(0, |i| i + 1)..])
+}
+
+/// The command that `#name` stands for, where a `#let` of this file gives it
+/// options of its own.
+pub fn preset<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    fn find<'a>(nodes: &[Node], text: &'a str, name: &str) -> Option<&'a str> {
+        nodes.iter().find_map(|n| preset_of(text, n).filter(|_| n.detail == name).or_else(|| find(&n.children, text, name)))
+    }
+    find(&outline(text), text, name)
 }
 
 /// Commands that give a file its structure: what an outline shows.

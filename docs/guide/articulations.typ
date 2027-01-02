@@ -138,6 +138,15 @@ from a note with no second pitch.
 #part(violin)[ d4 #slide b' g, #gliss(wavy, text: "gliss.") g' | (a2 #slide d,) e4 #slide(in: below) e #slide(out: down) r2 |. ]
 ```
 
+`before:` and `after:` put text at the ends of a slide, and `along:` over its line, at
+the line's angle, as on #cross-link("/guide/dynamics.typ", reference: <text-on-a-hairpin>)[a hairpin]. A
+slide into a note takes `before:`, and one away from it `after:`:
+
+```rastrum
+#meter(4/4)
+#part(violin)[ c2 #slide(along: "lento") a' | c,2 #slide(before: "sul G", along: (30%: "poco", 70%: "vib.")) c' | a2 #slide(out: down, after: "quasi niente") r |. ]
+```
+
 `#vibrato` draws a wavy line over a note for as long as it lasts, or over the
 music in its brackets. `#vibrato(wide)` is higher.
 

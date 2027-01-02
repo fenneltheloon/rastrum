@@ -125,6 +125,12 @@ fn an_organs_pedal_staff_is_outside_the_brace() {
 }
 
 #[test]
+fn texts_beside_dynamics_and_along_spanners_are_words() {
+    let x = xml("#part(violin)[ c4 #dynamic(before: \"più\", after: [_dolce_])[p] #dynamic(before: \"poco\", along: (50%: \"molto\"))[<] d e f-f #line(before: \"un\", text: \"poco\", after: \"tempo\")[ c4 d e f ] ]");
+    assert_eq!(texts(&x, "words"), ["poco", "più", "dolce", "molto", "un poco", "tempo"]);
+}
+
+#[test]
 fn a_hand_bracket_is_named() {
     let x = xml("#set hand(labels: bracket)\n#part(piano)[ c4 lh d ]");
     assert!(x.contains("<other-technical smufl=\"keyboardPlayWithLH\">l.h.</other-technical>"), "{x}");
