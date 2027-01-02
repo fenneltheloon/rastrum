@@ -580,7 +580,7 @@
           "end": "\"",
           "endCaptures": {"0": {"name": "punctuation.definition.string.end.rastrum"}},
           "contentName": "string.quoted.double.markup.rastrum",
-          "patterns": [{"name": "constant.character.escape.rastrum", "match": "\\."}]
+          "patterns": [{"name": "constant.character.escape.rastrum", "match": "\\\\."}]
         },
         {
           "comment": "A text that touches a dynamic: `-\"più\"f`, at the end of a hairpin `-!\"più\"f`. What touches it from behind is a string.",

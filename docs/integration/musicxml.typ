@@ -57,6 +57,10 @@ becomes
   Rastrum would engrave them otherwise than the file has them.
 - #strong[Rhythms] that programs round are made exact: tuplets by their written
   values, and lengths that no note has as the nearest that some do.
+- #strong[Words in the same `<direction>`] as a dynamic, a hairpin, a pedal or the end of a
+  line are its text: `c4-p"dolce"`, `#dynamic(before: "poco")[<]`, `#ped(after: "sempre")`.
+  Words in a direction of their own are staff text, since the file doesn't say
+  what they belong to.
 - #strong[Everything in the table below] is read as well as written: a score exported and
   imported again is the same music.
 
@@ -121,7 +125,7 @@ file, except the breaks you write.
   [slurs, slides, glissandos, vibrato, lines],
   [the same, with dashed, dotted and wavy styles],
   [dynamics and hairpins],
-  [`<dynamics>` and `<wedge>`; _cresc._ and _dim._ as words with dashes; the texts beside and along them as words],
+  [`<dynamics>` and `<wedge>`; _cresc._ and _dim._ as words with dashes; texts in front of them, behind and along them as words, in the same `<direction>` as the mark where they touch it],
   [keys, meters, free meter],
   [with modes, additive meters, common and cut time, `senza misura`],
   [barlines, repeats, endings, segno, coda, _D.C._ and _D.S._],
@@ -233,6 +237,8 @@ Some of a score has no counterpart in MusicXML, or none that programs read:
   measures of the same length in every part, since programs need that: a
   measure lasts until the barlines of all parts meet, and the part's own
   barlines inside it are written there.
+- #strong[Where a text is along a line] (`along:`). It is written as words at the nearest
+  beat, and comes back from an import as a staff text there.
 - #strong[Nudges and adjustments] (`dx`, `dy`, `scale`): only colours, hidden
   objects, and the side of the staff are kept.
 - #strong[Slashes on a tab staff] under a notation staff are written on the notation

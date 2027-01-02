@@ -22,6 +22,13 @@ appears. The bracket closes at the repeat barline or at the next ending:
 #part(flute)[ |: c4 d e f | #volta(1) g1 :| #volta(2) c1 |. ]
 ```
 
+`before:` puts text in front of the number, `after:` at the end of the bracket, and
+`along:` anywhere inside it:
+
+```rastrum
+#part(flute)[ |: c4 d e f | #volta(1, after: "dim.") g f e d | c1 :| #volta(2, along: "ultima volta") g'4 e d b | c1 |. ]
+```
+
 When a system starts with a repeat, the start-repeat barline is placed after
 the clef, key and time signature, with space on both sides.
 
@@ -74,7 +81,8 @@ and the first repeat is 2:
 `#count` is not only for bar repeats: it counts any bars, such as a vamp or a
 long stretch of rests in a score. `#count(2)` prints every second number,
 `from:` gives the number of the first bar, and `parentheses: false` leaves the
-parentheses out. The `count` style group sets the defaults, and the `count`
+parentheses out. `before:` and `after:` put text beside the first and the last number
+printed (`#count(after: "times")[ … ]`), and `along:` over the bars between. The `count` style group sets the defaults, and the `count`
 element styles the numbers (`#show count: set text(weight: "bold")`).
 
 The number of bars over a multi-bar sign is set in the time signature's bold

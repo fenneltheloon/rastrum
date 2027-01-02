@@ -126,3 +126,13 @@ Typst markup; see #cross-link("/guide/text.typ")[Staff and system text] for syst
   #staff[ c2 ped g pedup | g2 ped c pedup ]
 ]
 ```
+
+`#ped` takes text in front of its sign (`before:`), behind it (`after:`), and between it
+and where the pedal comes up (`along:`). `#pedup` takes `before:` and `after:`:
+
+```rastrum
+#part(piano)[
+  #staff[ c,4 e g c | b g e c | c1 ]
+  #staff[ c2 #ped(before: "con") g | g2 c #pedup | c1 #ped(after: "sempre") ]
+]
+```

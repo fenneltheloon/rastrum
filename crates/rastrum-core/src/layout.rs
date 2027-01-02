@@ -1942,7 +1942,8 @@ impl<'a> Engraver<'a> {
                     for place in [Self::dynamic_place, Self::pedal_place] {
                         let Some((row, mut d)) = place(self, si, vi, ei) else { continue };
                         // One at the start of the next bar is on the same line.
-                        if let Some((r, n)) = v.events.get(ei + 1).filter(|n| n.measure == u.last + 1).and_then(|_| place(self, si, vi, ei + 1)) {
+                        let next = v.events.partition_point(|e| e.measure <= u.last);
+                        if let Some((r, n)) = v.events.get(next).filter(|n| n.measure == u.last + 1).and_then(|_| place(self, si, vi, next)) {
                             d.next_bar = (r == row && (d.texts || n.texts)).then_some(n.left);
                         }
                         dynamics.entry(row).or_default().push(d);
@@ -2149,7 +2150,7 @@ impl<'a> Engraver<'a> {
         // Consecutive dynamics, where a text beside one needs room: else the
         // second would move to the right of its note (Gould, p. 103).
         for list in dynamics.values_mut() {
-            list.sort_by(|a, b| a.time.cmp(&b.time));
+            list.sort_by_key(|d| d.time);
             for w in list.windows(2).filter(|w| w[0].texts || w[1].texts) {
                 if let (Some(i), Some(j)) = (col_of(w[0].time), col_of(w[1].time)) {
                     if j > i {
@@ -8268,6 +8269,10 @@ mod tests {
         for w in t.windows(2) {
             assert!(w[1][0] >= w[0][2] + 0.2, "{t:?}");
         }
+        // A hairpin between the texts stays, also over a barline.
+        let out = engrave("#part(violin)[ d'2-mf\"espr.\"< e | f1-\"molto\"f |. ]", &Options::default()).unwrap();
+        let hairpin = out.systems[0].links.iter().find(|l| matches!(l.what, Drawn::Hairpin(_))).expect("the hairpin is drawn");
+        assert!(hairpin.bbox[2] - hairpin.bbox[0] >= 2.0, "{:?}", hairpin.bbox);
         // None is pushed from its note.
         let out = engrave("#part(violin)[ c'8-p\"dolce\" d-f e f g2 ]", &Options::default()).unwrap();
         let links = &out.systems[0].links;

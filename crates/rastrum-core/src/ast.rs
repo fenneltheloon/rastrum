@@ -940,7 +940,7 @@ impl LineBody {
             dash_length: self.dash_length.or_else(|| base.dash_length.clone()),
             dash_gap: self.dash_gap.or_else(|| base.dash_gap.clone()),
             dot_gap: self.dot_gap.or_else(|| base.dot_gap.clone()),
-            glyph: self.glyph.or_else(|| base.glyph.clone()),
+            glyph: self.glyph.or_else(|| base.glyph),
         }
     }
 }
@@ -974,7 +974,7 @@ impl LineSpec {
             repeat_gap: self.repeat_gap.or_else(|| base.repeat_gap.clone()),
             body,
             placement: if self.placement == Placement::Auto { base.placement } else { self.placement },
-            notes: self.notes.or_else(|| base.notes.clone()),
+            notes: self.notes.or_else(|| base.notes),
             thickness: self.thickness.or_else(|| base.thickness.clone()),
             color: self.color.or_else(|| base.color.clone()),
             scope: self.scope,
@@ -991,7 +991,7 @@ impl VLineSpec {
             start_cap: self.start_cap.or_else(|| base.start_cap.clone()),
             end_cap: self.end_cap.or_else(|| base.end_cap.clone()),
             body,
-            right: self.right.or_else(|| base.right.clone()),
+            right: self.right.or_else(|| base.right),
             thickness: self.thickness.or_else(|| base.thickness.clone()),
             color: self.color.or_else(|| base.color.clone()),
         }
@@ -1015,7 +1015,7 @@ impl CrescSpec {
             dash_length: self.dash_length.or_else(|| base.dash_length.clone()),
             dash_gap: self.dash_gap.or_else(|| base.dash_gap.clone()),
             dot_gap: self.dot_gap.or_else(|| base.dot_gap.clone()),
-            parentheses: self.parentheses.or_else(|| base.parentheses.clone()),
+            parentheses: self.parentheses.or_else(|| base.parentheses),
             color: self.color.or_else(|| base.color.clone()),
             scope: self.scope,
         }
