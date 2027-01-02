@@ -272,6 +272,11 @@ impl PartWriter<'_> {
         if st.tab.is_some() {
             return h.pitch.transpose(self.to_written(st, e.time));
         }
+        // Programs play what is written: a note fingered on a retuned string
+        // is given as it sounds.
+        if h.fingered.is_some() && e.cue.is_none() {
+            return h.pitch.transpose(self.to_written(st, e.time));
+        }
         // Cues are given the pitch they are drawn at.
         let ott = if e.cue.is_some() { 0 } else { e.ottava as i32 };
         h.written.transpose(Interval::new(7 * ott, 12 * ott))

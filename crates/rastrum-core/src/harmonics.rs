@@ -15,7 +15,7 @@
 
 use crate::ast::{Articulation, HarmonicKind, HarmonicNote, HarmonicSpec, Span, Technique};
 use crate::codes::*;
-use crate::fretted::Fretting;
+use crate::fretted::{Fretting, Tuning};
 use crate::instruments::{Instrument, Notehead};
 use crate::model::{Ctx, EvKind, Event, Frets, Head, Staff, TextLine};
 use crate::pitch::{Frac, Interval, Pitch};
@@ -175,8 +175,9 @@ impl Hand {
     }
 }
 
-/// The strings of an instrument that is not fretted.
-pub(crate) fn strings_of(inst: &Instrument) -> Strings {
+/// The strings of an instrument that is not fretted, tuned as in `tuning`; a
+/// double bass's extension may be set to a note.
+pub(crate) fn strings_of(inst: &Instrument, tuning: Option<&Tuning>, set: Option<Pitch>) -> Strings {
     // What is feasible differs from hand to hand. These follow what books and
     // players say, turned into lengths on a string of the usual length:
     // - Violin: a fourth and a fifth have "no restrictions"; a sixth "is not
@@ -188,15 +189,22 @@ pub(crate) fn strings_of(inst: &Instrument) -> Strings {
     // - Double bass: a fourth from the first thumb position, near the seventh
     //   semitone (Vienna Symphonic Library), and often a major third instead
     //   (Hultgren).
-    let (open, length, easy, reach): (&[(u8, i8)], f64, f64, f64) = match inst.id {
+    let (length, easy, reach) = match inst.id {
         "harp" | crate::levers::LEVER_HARP => return Strings::Harp,
-        "violin" => (&[(2, 5), (5, 4), (1, 4), (4, 3)], 328.0, 90.0, 125.0),
-        "viola" => (&[(5, 4), (1, 4), (4, 3), (0, 3)], 375.0, 90.0, 125.0),
-        "cello" => (&[(5, 3), (1, 3), (4, 2), (0, 2)], 690.0, 165.0, 220.0),
-        "double-bass" => (&[(4, 2), (1, 2), (5, 1), (2, 1)], 1050.0, 135.0, 180.0),
+        "violin" => (328.0, 90.0, 125.0),
+        "viola" => (375.0, 90.0, 125.0),
+        "cello" => (690.0, 165.0, 220.0),
+        "double-bass" => (1050.0, 135.0, 180.0),
         _ => return Strings::Unknown,
     };
-    let open = open.iter().zip(1..).map(|(&(step, octave), n)| (n, Pitch::new(step, 0, octave))).collect();
+    let Some(tuning) = tuning else { return Strings::Unknown };
+    let mut open: Vec<(u8, Pitch)> = tuning.strings.iter().zip(1..).map(|(s, n)| (n, s.open)).collect();
+    // The extension sounds as an open string at the note it is set to, or at
+    // its lowest (Gould, p. 393).
+    let extended = tuning.extension.map_or(tuning.len() as u8, |e| e.0);
+    if let Some(p) = set.or(tuning.extension.map(|e| e.1)) {
+        open.push((extended, p));
+    }
     Strings::Known { open, hand: Hand { fretted: false, length, easy, reach, highest: 29 } }
 }
 

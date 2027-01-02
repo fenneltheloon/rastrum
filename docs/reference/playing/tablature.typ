@@ -2,16 +2,23 @@
 #import "/docs/templates/rastrum.typ": *
 #import "/docs/templates/reference.typ": *
 
-#show: book-page.with(title: "Tablature, tuning and capo")
+#show: book-page.with(title: "Tablature, tunings and capo")
 
-Fretted instruments: tab staves, tunings and the capo. The guide has more in
-#cross-link("/guide/tablature.typ")[Fretted instruments and tablature].
+Tab staves, the capo, and the tunings of fretted and bowed strings. The guide has
+more in #cross-link("/guide/tablature.typ")[Fretted instruments and tablature] and
+#cross-link("/guide/scordatura.typ")[String tunings and scordatura].
 
 #topic-reference("playing/tablature", samples: (
   "tab": [
 ```rastrum
 #set tab(show: both, rhythms: on)
 #part(guitar)[ e4 g b g | c1 |. ]
+```
+  ],
+  "scordatura": [
+```rastrum
+#set scordatura(notation: fingered, label: text)
+#part(cello)[ #tuning(preset: bach-suite-5) g4 a bf c |. ]
 ```
   ],
   "capo": [

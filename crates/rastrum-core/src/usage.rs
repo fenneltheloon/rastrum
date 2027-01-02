@@ -51,7 +51,7 @@ pub const RULES: &[&str] = &[
     "harmonic", "slur-letter", "numerals", "figured-bass", "bar-repeats", "count", "polymeter", "free-meter", "tacet",
     // One instrument or style.
     "string-number", "pluck", "position", "barre", "sul", "hand", "pedals", "registration", "manual", "stops",
-    "drawbars", "levers", "stop-jamb", "fingering-diagram", "extension", "modernist", "second-viennese",
+    "drawbars", "levers", "stop-jamb", "fingering-diagram", "extension", "scordatura", "modernist", "second-viennese",
     // The categories that hold the groups.
     "notation", "engraving",
 ];

@@ -93,7 +93,7 @@ the build with a message naming the chapter. Broken examples can't be published.
   [`{{#rastrum papers}}`],
   [paper sizes],
   [`{{#rastrum tunings}}`],
-  [tuning presets of fretted instruments],
+  [tuning presets of fretted and bowed instruments],
   [`{{#rastrum cli-help}}`],
   [the CLI's help text; `{{#rastrum cli-help compile}}` the help of one command],
   [`{{#rastrum error-codes}}`],

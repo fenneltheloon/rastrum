@@ -905,10 +905,13 @@ impl<'a> Engraver<'a> {
         let s = self.s;
         let st = &s.staves[si];
         let part = &s.parts[st.part];
-        let Some(fr) = part.frets_on(st.place.as_ref()) else { return };
         if st.place.as_ref().map_or(part.staves.start != si, |p| p.row != 0) {
             return;
         }
+        if st.tab.is_none() && st.ossia.is_none() {
+            self.draw_tunings(c, plan, si, m_first, m_last, x0);
+        }
+        let Some(fr) = part.frets_on(st.place.as_ref()) else { return };
         let size = self.st.text.expression_size;
         let top = -staff_half_height(st).max(2.0) - 3.2;
         let in_sys = |t: crate::pitch::Frac| {
@@ -957,6 +960,106 @@ impl<'a> Engraver<'a> {
             };
             c.linked((si, 0, 0), what, |c| c.tweaked(own, Some((x, y)), |c| c.text_in(scope, x, y, l, size, "start", "normal", "tuning")));
         }
+    }
+}
+
+impl<'a> Engraver<'a> {
+    /// The tunings of a bowed part, above its first staff: the open strings on
+    /// a small staff before the music starts (Gould, p. 425), and the strings
+    /// that change later.
+    fn draw_tunings(&self, c: &mut Canvas, plan: &SystemPlan, si: usize, m_first: usize, m_last: usize, x0: f64) {
+        let s = self.s;
+        let st = &s.staves[si];
+        let size = self.st.text.expression_size;
+        let top = -staff_half_height(st).max(2.0);
+        let x_end = self.unit_end_x(plan, plan.units.end - 1);
+        for (t, label) in crate::scordatura::labels(&s.parts[st.part], self.st) {
+            let mi = s.measure_at(t);
+            if if t.is_zero() { !plan.first || m_first != 0 } else { !(m_first..=m_last).contains(&mi) } {
+                continue;
+            }
+            let own = tweak::at(&st.tweaks, t, Obj::Tuning);
+            let scope = self.scope_at(si, t);
+            c.linked((si, 0, 0), Drawn::Tuning(t), |c| match label {
+                crate::scordatura::Label::Text(l) => {
+                    let w = text_width(&l, size, false);
+                    let x = if t.is_zero() { x0 + plan.prefix } else { self.x_of(plan, t, mi) }.min(x_end - w).max(x0);
+                    let y = (top - 1.2).min(c.top_over(x, x + w) - 0.25 * size - 0.3);
+                    c.tweaked(own, Some((x, y)), |c| c.text_in(scope, x, y, l, size, "start", "normal", "tuning"));
+                }
+                crate::scordatura::Label::Strings { words, open, instrument } => {
+                    let k = self.st.scordatura.staff_size.clamp(0.2, 1.0);
+                    let (small, w) = self.open_strings(&open, instrument);
+                    let small = small.scaled(k);
+                    let lead = if words.is_empty() { 0.0 } else { text_width(&words, size, false) + 0.8 };
+                    let (high, low) = (small.min_y, small.max_y);
+                    let over = c.top_over(x0, x0 + lead + w * k).min(top);
+                    let y = over - 1.2 - low;
+                    debug_assert!(high <= low);
+                    c.tweaked(own, Some((x0, y)), |c| {
+                        if !words.is_empty() {
+                            c.text_in(scope, x0, y + 0.25 * size, words, size, "start", "normal", "tuning");
+                        }
+                        c.append(small, x0 + lead, y);
+                    });
+                }
+            });
+        }
+    }
+
+    /// Open strings as a chord on a staff of their own, with the clef and the
+    /// octave the instrument is written in, and the staff's width.
+    fn open_strings(&self, open: &[crate::pitch::Pitch], instrument: &str) -> (Canvas, f64) {
+        let mut c = Canvas::new();
+        let inst = crate::instruments::lookup(instrument).expect("a bowed instrument");
+        let info = inst.clefs[0].info();
+        let note = glyph("noteheadWhole");
+        let line = self.st.staves.ledger_line_thickness;
+        // The accidentals of notes less than a sixth apart stand side by side.
+        let mut heads: Vec<(i32, i8)> = open.iter().map(|p| p.transpose(inst.transposition.neg())).map(|p| (p.diatonic() - info.middle, p.alter)).collect();
+        heads.sort_by_key(|h| -h.0);
+        let mut columns: Vec<i32> = vec![];
+        let placed: Vec<Option<usize>> = heads
+            .iter()
+            .map(|&(pos, alter)| {
+                (alter != 0).then(|| {
+                    let i = columns.iter().position(|low| low - pos >= 5).unwrap_or(columns.len());
+                    columns.truncate(columns.len().max(i));
+                    if i == columns.len() { columns.push(pos) } else { columns[i] = pos }
+                    i
+                })
+            })
+            .collect();
+        let acc = |a: i8| super::acc_glyph(a);
+        let acc_w = heads.iter().filter(|h| h.1 != 0).map(|h| glyph(acc(h.1)).width()).fold(0.0, f64::max) + 0.15;
+        let clef_x = 0.5;
+        let x = clef_x + glyph(info.glyph).width() + 1.0 + acc_w * columns.len() as f64;
+        // Notes a step apart stand on both sides.
+        let mut side = false;
+        let mut right = x + note.width();
+        for (i, &(pos, alter)) in heads.iter().enumerate() {
+            side = i > 0 && heads[i - 1].0 - pos < 2 && !side;
+            let hx = if side { x + note.width() } else { x };
+            right = right.max(hx + note.width());
+            c.glyph("noteheadWhole", hx, super::ypos(pos));
+            if let Some(col) = placed[i] {
+                c.glyph(acc(alter), x - 0.15 - acc_w * (col + 1) as f64 + 0.15, super::ypos(pos));
+            }
+            for p in (6..=pos.abs()).step_by(2) {
+                let y = super::ypos(if pos > 0 { p } else { -p });
+                c.line(hx - 0.4, y, hx + note.width() + 0.4, y, line);
+            }
+        }
+        let end = right + 1.5;
+        for l in -2..=2 {
+            c.line(0.0, l as f64, end, l as f64, self.st.staves.line_thickness);
+        }
+        c.glyph(info.glyph, clef_x, super::ypos(info.glyph_pos));
+        // The double barline that ends it.
+        let t = self.st.barlines.thin_thickness;
+        c.line(end - t / 2.0, -2.0, end - t / 2.0, 2.0, t);
+        c.line(end - t / 2.0 - 0.45, -2.0, end - t / 2.0 - 0.45, 2.0, t);
+        (c, end)
     }
 }
 

@@ -1,4 +1,5 @@
-//! Fretted instruments: tunings, capos and the choice of string and fret.
+//! Stringed instruments: tunings, capos and the choice of string and fret.
+//! Bowed strings have their tunings here too; see `crate::scordatura`.
 //!
 //! Strings are numbered as players number them: string 1 is the highest
 //! sounding string in standard tuning (the thinnest), and a [`Tuning`] stores
@@ -7,7 +8,7 @@
 
 use crate::pitch::Pitch;
 
-/// One string of a fretted instrument.
+/// One string of a fretted or bowed instrument.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct StringDef {
     /// Open pitch, at sounding pitch.
@@ -18,12 +19,15 @@ pub struct StringDef {
     pub first_fret: u8,
 }
 
-/// The strings of a fretted instrument, string 1 first.
+/// The strings of a fretted or bowed instrument, string 1 first.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Tuning {
     pub strings: Vec<StringDef>,
-    /// The highest fret.
+    /// The highest fret, or the highest place on a fingerboard without them.
     pub frets: u8,
+    /// A string with an extension, such as a double bass's, and the note the
+    /// extension goes down to.
+    pub extension: Option<(u8, Pitch)>,
 }
 
 /// A note on a string: string number (from 1) and fret, counted from the capo.
@@ -56,22 +60,44 @@ pub fn parse_scientific(s: &str) -> Option<Pitch> {
 impl Tuning {
     /// Build a tuning from pitches listed from the lowest string up, as
     /// players name tunings ("D A D G B E"). A string written with a `/5`
-    /// suffix starts at that fret, like the short string of a banjo.
+    /// suffix starts at that fret, like the short string of a banjo; `E1+C1`
+    /// is an E string with an extension down to C.
     pub fn parse(s: &str, frets: u8) -> Result<Tuning, String> {
         let mut strings = Vec::new();
+        let mut extended = None;
         for word in s.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()) {
+            let (word, down) = match word.split_once('+') {
+                Some((w, d)) => (w, Some(parse_scientific(d).ok_or_else(|| format!("`{d}` is not a pitch with an octave number, such as C1"))?)),
+                None => (word, None),
+            };
             let (name, first) = match word.split_once('/') {
                 Some((n, f)) => (n, f.parse::<u8>().map_err(|_| format!("`{word}`: the number after `/` is the fret the string starts at"))?),
                 None => (word, 0),
             };
             let open = parse_scientific(name).ok_or_else(|| format!("`{name}` is not a pitch with an octave number, such as E2 or Fs3"))?;
+            if let Some(d) = down {
+                if d.semitones() >= open.semitones() {
+                    return Err(format!("an extension goes down from the open string, and `{d}` is not below `{name}`", d = d.name()));
+                }
+                extended = Some((strings.len(), d));
+            }
             strings.push(StringDef { open, first_fret: first });
         }
         if strings.is_empty() {
             return Err("a tuning needs at least one string".into());
         }
         strings.reverse();
-        Ok(Tuning { strings, frets })
+        let extension = extended.map(|(i, d)| ((strings.len() - i) as u8, d));
+        Ok(Tuning { strings, frets, extension })
+    }
+
+    /// The lowest note, and the highest for strings that are like `standard`
+    /// ones that go up to `high`.
+    pub fn reach(&self, standard: Option<&Tuning>, high: i32) -> (i32, i32) {
+        let open = self.strings.iter().map(|s| s.open.semitones());
+        let low = open.clone().chain(self.extension.map(|e| e.1.semitones())).min().unwrap_or(0);
+        let usual = standard.and_then(|t| t.strings.iter().map(|s| s.open.semitones()).max());
+        (low, high + open.max().zip(usual).map_or(0, |(a, b)| a - b))
     }
 
     pub fn len(&self) -> usize {
@@ -154,9 +180,58 @@ static PRESETS: &[(&str, &str, &str)] = &[
     ("bouzouki", "standard", "G2 D3 A3 D4"),
     ("bouzouki", "greek", "C3 F3 A3 D4"),
     ("lute", "standard", "G2 C3 F3 A3 D4 G4"),
+    // Bowed strings. `crate::scordatura` knows which are tunings of their own
+    // and which are the usual one with strings moved.
+    ("violin", "standard", "G3 D4 A4 E5"),
+    ("violin", "half-step-up", "Af3 Ef4 Bf4 F5"),
+    ("violin", "half-step-down", "Gf3 Df4 Af4 Ef5"),
+    ("violin", "whole-step-down", "F3 C4 G4 D5"),
+    ("violin", "danse-macabre", "G3 D4 A4 Ef5"),
+    ("violin", "cross-a", "A3 E4 A4 E5"),
+    ("violin", "cross-g", "G3 D4 G4 D5"),
+    ("violin", "high-bass", "A3 D4 A4 E5"),
+    ("violin", "calico", "A3 E4 A4 Cs5"),
+    ("violin", "gdad", "G3 D4 A4 D5"),
+    ("violin", "open-d", "D3 D4 A4 D5"),
+    ("violin", "five-string", "C3 G3 D4 A4 E5"),
+    ("viola", "standard", "C3 G3 D4 A4"),
+    ("viola", "half-step-up", "Df3 Af3 Ef4 Bf4"),
+    ("viola", "half-step-down", "B2 Fs3 Cs4 Gs4"),
+    ("viola", "drop-b", "B2 G3 D4 A4"),
+    ("viola", "drop-bf", "Bf2 G3 D4 A4"),
+    ("viola", "five-string", "C3 G3 D4 A4 E5"),
+    ("cello", "standard", "C2 G2 D3 A3"),
+    ("cello", "half-step-up", "Df2 Af2 Ef3 Bf3"),
+    ("cello", "half-step-down", "B1 Fs2 Cs3 Gs3"),
+    ("cello", "drop-b", "B1 G2 D3 A3"),
+    ("cello", "drop-bf", "Bf1 G2 D3 A3"),
+    ("cello", "bach-suite-5", "C2 G2 D3 G3"),
+    ("cello", "kodaly", "B1 Fs2 D3 A3"),
+    ("cello", "five-string", "C2 G2 D3 A3 E4"),
+    ("double-bass", "standard", "E1 A1 D2 G2"),
+    ("double-bass", "solo", "Fs1 B1 E2 A2"),
+    ("double-bass", "c-extension", "E1+C1 A1 D2 G2"),
+    ("double-bass", "b-extension", "E1+B0 A1 D2 G2"),
+    ("double-bass", "solo-c-extension", "Fs1+D1 B1 E2 A2"),
+    ("double-bass", "drop-d", "D1 A1 D2 G2"),
+    ("double-bass", "half-step-up", "F1 Bf1 Ef2 Af2"),
+    ("double-bass", "half-step-down", "Ef1 Af1 Df2 Gf2"),
+    ("double-bass", "high-c", "A1 D2 G2 C3"),
+    ("double-bass", "five-string", "B0 E1 A1 D2 G2"),
+    ("double-bass", "five-string-low-c", "C1 E1 A1 D2 G2"),
+    ("double-bass", "five-string-high-c", "E1 A1 D2 G2 C3"),
+    ("double-bass", "solo-five-string", "Cs1 Fs1 B1 E2 A2"),
+    ("double-bass", "six-string", "B0 E1 A1 D2 G2 C3"),
+    ("double-bass", "three-string", "A1 D2 G2"),
+    ("double-bass", "three-string-fifths", "G1 D2 A2"),
+    ("double-bass", "viennese", "F1 A1 D2 Fs2 A2"),
+    ("double-bass", "viennese-four-string", "A1 D2 Fs2 A2"),
+    ("double-bass", "fifths", "C1 G1 D2 A2"),
+    ("double-bass", "fifths-five-string", "C1 G1 D2 A2 E3"),
 ];
 
-/// Number of frets on the fingerboard of a fretted instrument.
+/// Number of frets on the fingerboard, or the semitones a bowed string can be
+/// stopped over.
 fn fret_count(instrument: &str) -> u8 {
     match instrument {
         "guitar" => 24,
@@ -166,11 +241,12 @@ fn fret_count(instrument: &str) -> u8 {
         "banjo" => 22,
         "bouzouki" => 22,
         "lute" => 10,
+        "violin" | "viola" | "cello" | "double-bass" => 29,
         _ => 24,
     }
 }
 
-/// The preset family an instrument id uses, if it is fretted.
+/// The preset family an instrument id uses, if it has strings to tune.
 pub fn family_of(instrument: &str) -> Option<&'static str> {
     Some(match instrument {
         "guitar" | "electric-guitar" | "jazz-guitar" => "guitar",
@@ -180,12 +256,21 @@ pub fn family_of(instrument: &str) -> Option<&'static str> {
         "banjo" => "banjo",
         "bouzouki" => "bouzouki",
         "lute" => "lute",
+        "violin" => "violin",
+        "viola" => "viola",
+        "cello" => "cello",
+        "double-bass" => "double-bass",
         _ => return None,
     })
 }
 
 pub fn is_fretted(instrument: &str) -> bool {
-    family_of(instrument).is_some()
+    family_of(instrument).is_some() && !is_bowed(instrument)
+}
+
+/// The bowed strings with tunings.
+pub fn is_bowed(instrument: &str) -> bool {
+    matches!(instrument, "violin" | "viola" | "cello" | "double-bass")
 }
 
 /// A named tuning for an instrument; `standard` is always available.
@@ -467,7 +552,10 @@ mod tests {
         assert!(Tuning::parse("E2 A2 X3", 24).is_err());
         assert_eq!(parse_scientific("Fs3"), Some(Pitch::new(3, 1, 3)));
         assert_eq!(parse_scientific("Bf1"), Some(Pitch::new(6, -1, 1)));
-        assert!(standard_tuning("violin").is_none());
+        assert!(standard_tuning("flute").is_none());
+        assert!(is_bowed("violin") && !is_fretted("violin"));
+        let t = Tuning::parse("E1+C1 A1 D2 G2", 29).unwrap();
+        assert_eq!((t.len(), t.extension.map(|(s, p)| (s, p.name()))), (4, Some((4, "c1".into()))));
     }
 
     #[test]

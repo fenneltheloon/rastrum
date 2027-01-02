@@ -144,6 +144,8 @@ file, except the breaks you write.
   [strings, frets, tuning, capo, bends, hammer-ons, pull-offs],
   [#cross-link("/guide/articulations.typ", reference: <harmonics>)[harmonics]],
   [natural or artificial, with each notehead marked as the stopped note, the touched place or the pitch that sounds],
+  [#cross-link("/guide/scordatura.typ")[string tunings]],
+  [`<scordatura>` with every string of a bowed instrument, and `<transpose>` where the strings are retuned as a whole. Notes written as fingered on strings that are retuned one by one are given as they sound, since programs play what is written],
   [percussion],
   [unpitched notes, each kit piece an instrument with its MIDI key],
   [divisi and ossias],

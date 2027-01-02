@@ -44,7 +44,9 @@ respelled. Both are settings of the `transposition` group (see
 Write `#transpose(concert)` at the top level, pass `--transpose concert` on the
 command line, or use `transpose: "concert"` in Typst to engrave every part at
 sounding pitch. Octave-transposing instruments, such as piccolo, guitar and
-double bass, keep their octave transposition, as is customary.
+double bass, keep their octave transposition, as is customary. Strings that are
+#cross-link("/guide/scordatura.typ", reference: <transposing>)[retuned as a whole], such as a
+double bass in solo tuning, follow the same rule.
 
 = Fretted instruments
 <fretted-instruments>

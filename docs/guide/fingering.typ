@@ -160,6 +160,11 @@ change, a note below its setting gives a warning.
 has only one closer, or a machine, `style: open-closed` prints xO where it opens
 and xC where it closes at E. `placement: above` or `below` chooses the side.
 
+With `#tuning(preset: c-extension)` or `b-extension` the bass
+#cross-link("/guide/scordatura.typ", reference: <double-bass>)[has an extension] for the whole
+part: its low notes are in range, and its harmonics are known. In solo tuning the
+notes of `#extension` are the ones the player fingers.
+
 = Fretted instruments
 <fretted-instruments>
 Left-hand fingers (0–4, and `t` for the thumb) stand left of the note, the

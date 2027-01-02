@@ -285,7 +285,7 @@
 /// Every paper size `page.size` names: `(name, width, height)`, in mm.
 #let papers() = json(_plugin().papers())
 
-/// Every built-in tuning preset: `(family, name, strings, instruments)`.
+/// Every built-in tuning preset: `(family, name, strings, instruments, bowed)`.
 #let tunings() = json(_plugin().tunings())
 
 /// The engraver's version, as a string.
