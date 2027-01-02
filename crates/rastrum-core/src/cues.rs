@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::ast::{Articulation, Placement, Span, SymbolKind};
 use crate::fretted::FretPrefs;
 use crate::instruments::{ClefKind, Notehead};
-use crate::model::{assign_frets, used_transposition, CueReq, Dir, EvKind, Event, Frets, Hairpin, Part, Score, Staff, Tuplet, Voice};
+use crate::model::{assign_frets, CueReq, Dir, EvKind, Event, Frets, Hairpin, Part, Score, Staff, Tuplet, Voice};
 use crate::pitch::{Frac, Interval, Pitch};
 use crate::style::{ChordStaves, CueStyle, Style};
 
@@ -237,8 +237,8 @@ pub(crate) fn insert(
             // On a tab staff the cue is in the host's fret numbers: it has no
             // clef, and is not written in any transposition.
             let on_tab = staves[si].tab.is_some();
-            let src_trans = used_transposition(src_part.instrument_at(req.start), concert);
-            let host_trans = used_transposition(parts[host_part].instrument_at(req.start), concert);
+            let src_trans = src_part.transposition(src_part.instrument_at(req.start), req.start, concert);
+            let host_trans = parts[host_part].transposition(parts[host_part].instrument_at(req.start), req.start, concert);
 
             // The cued notes that lie wholly inside the cue's span.
             let mut map = vec![usize::MAX; src_voice.events.len()];

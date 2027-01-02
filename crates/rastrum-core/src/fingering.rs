@@ -688,25 +688,22 @@ pub(crate) fn string_number(string: u8, cx: &Context) -> Option<Finger> {
     Some(Finger { parts: vec![Part::Text(text)], stacked: false, tight: false, role: "string-number", side, forced: false, editorial: false, circled: style == "circled", shift: None, markup: None, diagram: None, scope: 0, tweak: None })
 }
 
-/// The open strings of a bowed instrument, from the highest.
-pub(crate) fn bowed_strings(instrument: &str) -> &'static [&'static str] {
-    match instrument {
-        "violin" => &["e", "a", "d", "g"],
-        "viola" | "cello" => &["a", "d", "g", "c"],
-        "double-bass" => &["g", "d", "a", "e"],
-        _ => &[],
-    }
-}
-
 /// `sul G` or `IV`: the label of a `#sul` line.
-pub(crate) fn sul_label(written: &str, instrument: &str, st: &Style) -> String {
+pub(crate) fn sul_label(written: &str, inst: &crate::instruments::Instrument, tuning: Option<&crate::fretted::Tuning>, st: &Style) -> String {
     if let Ok(n) = written.parse::<u32>() {
         return roman(n);
     }
-    let number = bowed_strings(instrument).iter().position(|s| *s == written).map(|i| i as u32 + 1);
-    match (st.sul.style.as_str(), number) {
-        ("roman", Some(n)) => roman(n),
-        _ => format!("sul {}", written.to_uppercase()),
+    match (st.sul.style.as_str(), crate::scordatura::string_named(written, inst, tuning)) {
+        ("roman", Some(n)) => roman(n as u32),
+        _ => {
+            let (letter, sign) = written.split_at(1);
+            let sign = match crate::pitch::parse_alter(sign).filter(|_| !sign.is_empty()) {
+                Some(1) => "♯",
+                Some(-1) => "♭",
+                _ => "",
+            };
+            format!("sul {}{sign}", letter.to_uppercase())
+        }
     }
 }
 

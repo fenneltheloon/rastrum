@@ -189,3 +189,12 @@ fn what_is_no_music_is_an_error() {
         assert!(import(bad.as_bytes()).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn string_tunings_come_back() {
+    for (tuning, strings) in [("preset: solo", "Fs1 B1 E2 A2"), ("preset: drop-d", "D1 A1 D2 G2")] {
+        let xml = exported(&format!("#key(d, major)\n#part(double-bass)[ #tuning({tuning}) d4 f a d |. ]"));
+        let back = imported(&xml).source;
+        assert!(back.contains(&format!("#tuning(strings: \"{strings}\") d4 f a d")), "{back}");
+    }
+}

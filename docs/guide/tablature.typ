@@ -94,8 +94,9 @@ a warning.
 
 = Tunings
 <tunings>
-Every fretted instrument starts in its standard tuning. `#tuning` changes it,
-at the start or anywhere later in the piece:
+Every fretted instrument starts in its standard tuning. (Violins, violas, cellos
+and basses have tunings too: see #cross-link("/guide/scordatura.typ")[String tunings and
+scordatura].) `#tuning` changes it, the start or anywhere later in the piece:
 
 - `#tuning(preset: drop-d)` picks a named tuning (see the list below).
 - `#tuning(strings: "D2 A2 D3 G3 B3 E4")` gives every string from the lowest
@@ -114,7 +115,7 @@ finds each one tuned as they left it.
 #part(guitar)[ #tuning(preset: drop-d) d,4 a' d f | <d, a' d f a d>1 |. ]
 ```
 
-#tunings-reference()
+#tunings-reference(bowed: false)
 
 = Capos
 <capos>

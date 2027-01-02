@@ -240,6 +240,9 @@ pub struct Head {
     /// Fretted instruments: the string and fret the note is played at,
     /// counted from the capo. `None` when no string can reach it.
     pub fret: Option<Fretting>,
+    /// Bowed strings in scordatura written as fingered, where the strings are
+    /// not all moved alike: from sounding to fingered pitch on its string.
+    pub fingered: Option<Interval>,
     /// A dead (muted) note: `x` in tab, a cross notehead in notation.
     pub dead: bool,
     /// Fingerings written on this pitch inside a chord (`<c-1 e-3>`), until
@@ -1243,6 +1246,10 @@ pub struct Part {
     pub staves: std::ops::Range<usize>,
     /// A fretted instrument's tunings and capos.
     pub frets: Option<Frets>,
+    /// The tunings of the player's bowed instruments, by instrument id.
+    pub bowed: FretsById,
+    /// When those move the written pitch as a whole.
+    pub retuned: Vec<crate::scordatura::Retuned>,
     /// A player who is tacet in this movement, shown on its first system only
     /// (`movements.first-system: all`).
     pub tacet: bool,
@@ -1957,7 +1964,7 @@ fn read_fingerings(cx: &mut Ctx, parts: &[Part], staves: &mut [Staff], style: &S
                     .map(|mut l| {
                         let t = v.events.get(l.start).map_or(Frac::ZERO, |e| e.time);
                         match l.role {
-                            "sul" => l.label = fg::sul_label(&l.label, part.instrument_at(t).id, style),
+                            "sul" => l.label = fg::sul_label(&l.label, part.instrument_at(t), part.bowed_at(part.instrument_at(t), t).as_ref(), style),
                             "barre" => l.label = fg::barre_label(&l.label, style),
                             _ => {}
                         }
@@ -2218,7 +2225,7 @@ fn resolve_relative(prev: Pitch, step: u8, alter: i8, marks: i8) -> Pitch {
 }
 
 /// Tunings, capos and positions by instrument id.
-pub(crate) type FretsById = Vec<(&'static str, Frets)>;
+pub type FretsById = Vec<(&'static str, Frets)>;
 
 /// A `#instrument-change(…)` as written.
 struct RawChange {
@@ -2304,7 +2311,7 @@ struct VoiceBuilder<'a, 'b> {
     /// The label of the part being built.
     handle: String,
     cues: Vec<CueReq>,
-    /// Tunings, capos and positions so far of the player's fretted
+    /// Tunings, capos and positions so far of the player's fretted and bowed
     /// instruments, by instrument id: each keeps its own.
     frets: FretsById,
     /// The player's instruments, each from when it is taken up, as far as
@@ -2376,11 +2383,15 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
     /// The tunings and capos of the instrument in hand, if it is fretted.
     fn frets(&self) -> Option<&Frets> {
         let id = self.instrument()?.id;
-        self.frets.iter().find(|f| f.0 == id).map(|f| &f.1)
+        self.frets.iter().find(|f| f.0 == id && crate::fretted::is_fretted(id)).map(|f| &f.1)
     }
     fn frets_mut(&mut self) -> Option<&mut Frets> {
+        self.strings_mut().filter(|f| f.0).map(|f| f.1)
+    }
+    /// The tunings of the instrument in hand, fretted (`true`) or bowed.
+    fn strings_mut(&mut self) -> Option<(bool, &mut Frets)> {
         let id = self.instrument()?.id;
-        self.frets.iter_mut().find(|f| f.0 == id).map(|f| &mut f.1)
+        self.frets.iter_mut().find(|f| f.0 == id).map(|f| (crate::fretted::is_fretted(id), &mut f.1))
     }
     /// Take up instrument `id` now. Voices built later know of it.
     fn take_up(&mut self, id: &str, span: Span) {
@@ -2431,7 +2442,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 if let Some(d) = instruments::lookup_drum(name, lines) {
                     let pos = if lines == 2 { d.pos * 2 } else { d.pos };
                     let p = Pitch::from_diatonic(34 + pos, 0);
-                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head: d.head, string: None, fret: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: Some(d.names[0]), harm: None, from_tab: false });
+                    heads.push(Head { pitch: p, written: p, pos, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head: d.head, string: None, fret: None, fingered: None, dead: false, finger_src: vec![], string_written: false, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: Some(d.names[0]), harm: None, from_tab: false });
                     continue;
                 }
             }
@@ -2444,7 +2455,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
                 let dead = fret.is_none();
                 let head = if dead { Notehead::X } else { Notehead::Normal };
-                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head, string: Some(string), fret: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None, harm: None, from_tab: true });
+                heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: false, force: false, written_accidental: false, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head, string: Some(string), fret: None, fingered: None, dead, finger_src: spec.fingering.clone(), string_written: true, fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None, harm: None, from_tab: true });
                 continue;
             }
             // Pitches follow the concert key: in D major `f` is F♯, `fn` F♮.
@@ -2473,7 +2484,7 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     self.cx.warn(spec.span, format!("`s{n}` chooses a string, but {name} has no strings")).code(W0006).label("ignored");
                 }
             }
-            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head: Notehead::Normal, string: spec.string, fret: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None, harm: None, from_tab: false });
+            heads.push(Head { pitch: p, written: p, pos: 0, accidental: None, cautionary: false, natural_prefix: false, ask_cautionary: spec.cautionary, force, written_accidental: spec.alter == Some(key_alter) && !self.cx.legacy_pitch, tie: spec.tie.is_some(), tie_tweak: spec.tie_tweak.clone(), head: Notehead::Normal, string: spec.string, fret: None, fingered: None, dead: false, finger_src: spec.fingering.clone(), string_written: spec.string.is_some(), fingers: vec![], look: spec.look.clone(), acc: spec.acc.clone(), bent: 0, drum: None, harm: None, from_tab: false });
         }
         heads
     }
@@ -3005,7 +3016,8 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 } else {
                     // `-0` on a fretted note: play it on an open string if one sounds it.
                     if let (Some(frets), [h]) = (self.frets.iter().find(|f| Some(f.0) == inst).map(|f| &f.1), ev.heads.as_mut_slice()) {
-                        if h.string.is_none() && !f.pluck && f.signs.first() == Some(&ast::FingerSign::Digits("0".into())) {
+                        let known = crate::fretted::is_fretted(inst.unwrap_or_default()) || !frets.tunings.is_empty();
+                        if known && h.string.is_none() && !f.pluck && f.signs.first() == Some(&ast::FingerSign::Digits("0".into())) {
                             h.string = open_string(frets, ev.time, h.pitch);
                         }
                     }
@@ -3659,10 +3671,10 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                 }
             }
             Command::Tuning { preset, strings, span: tspan } => {
-                let Some(frets) = self.frets() else {
+                let Some((_, frets)) = self.strings_mut() else {
                     {
                         let p = self.part_name.clone();
-                        self.cx.warn(span, "`#tuning` applies to fretted instruments").code(W0006).label(format!("{p} is not one"));
+                        self.cx.warn(span, "`#tuning` applies to fretted instruments and bowed strings").code(W0006).label(format!("{p} is not one"));
                     }
                     return;
                 };
@@ -3675,12 +3687,15 @@ impl<'a, 'b> VoiceBuilder<'a, 'b> {
                     }),
                     _ => Err("expected a preset or strings".into()),
                 };
+                let tuning = tuning.and_then(|t| if t.extension.is_some() && inst != "double-bass" { Err(format!("only a double bass has an extension, and this is {}", self.part_name)) } else { Ok(t) });
                 match tuning {
                     Ok(t) => {
                         let now = self.time;
-                        let frets = self.frets_mut().unwrap();
+                        let (_, frets) = self.strings_mut().unwrap();
                         frets.tunings.retain(|(tt, _)| *tt != now);
                         frets.tunings.push((now, t));
+                        // In time order, whichever voice writes them.
+                        frets.tunings.sort_by_key(|t| t.0);
                         frets.tuning_spans.retain(|(tt, _)| *tt != now);
                         frets.tuning_spans.push((now, span));
                         set_tweak(&mut self.staff_tweaks, now, Obj::Tuning, tweak);
@@ -3916,9 +3931,9 @@ pub(crate) fn reads_afresh(old: &Instrument, new: &Instrument) -> bool {
     old.percussion != new.percussion || old.clefs.len() != new.clefs.len()
 }
 
-/// Room for the tunings and capos of `inst`, if it is fretted.
+/// Room for the tunings and capos of `inst`, if it is fretted or bowed.
 fn add_frets(frets: &mut FretsById, inst: &Instrument) {
-    if crate::fretted::is_fretted(inst.id) && !frets.iter().any(|f| f.0 == inst.id) {
+    if crate::fretted::family_of(inst.id).is_some() && !frets.iter().any(|f| f.0 == inst.id) {
         frets.push((inst.id, Frets { standard: crate::fretted::standard_tuning(inst.id), ..Default::default() }));
     }
 }

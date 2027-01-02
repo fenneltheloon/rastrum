@@ -242,6 +242,25 @@ impl PartWriter<'_> {
                 self.put_words((sp, 0), t, Rank::Direction, true, &[], &label);
             }
         }
+        if st.place.as_ref().map_or(sp == 0, |p| p.row == 0) && st.tab.is_none() {
+            for (t, _, tuning) in part.bowed_tunings() {
+                self.put((sp, 0), t, Rank::Direction, Some(true), |x| {
+                    x.open("direction-type", &[]);
+                    x.open("scordatura", &[]);
+                    for (i, s) in tuning.strings.iter().enumerate().rev() {
+                        x.open("accord", &[("string", &(i + 1).to_string())]);
+                        x.leaf("tuning-step", &[], &crate::pitch::STEP_NAMES[s.open.step as usize].to_string());
+                        if s.open.alter != 0 {
+                            x.number("tuning-alter", s.open.alter as i64);
+                        }
+                        x.number("tuning-octave", s.open.octave as i64);
+                        x.close();
+                    }
+                    x.close();
+                    x.close();
+                });
+            }
+        }
         for (t, _, label) in st.ossia.iter().flat_map(|o| &o.segments) {
             self.put_words((sp, 0), *t, Rank::Direction, true, italic, label);
         }

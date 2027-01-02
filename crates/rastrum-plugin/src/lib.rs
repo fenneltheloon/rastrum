@@ -349,14 +349,14 @@ pub fn papers_impl() -> Result<Vec<u8>, String> {
     serde_json::to_vec(&list).map_err(|e| e.to_string())
 }
 
-/// Every built-in tuning preset: `[{family, name, strings, instruments}]`,
+/// Every built-in tuning preset: `[{family, name, strings, instruments, bowed}]`,
 /// the strings lowest first and the ids of the instruments that use it.
 pub fn tunings_impl() -> Result<Vec<u8>, String> {
     let list: Vec<serde_json::Value> = rastrum_core::fretted::all_presets()
         .iter()
         .map(|(fam, name, strings)| {
             let users: Vec<&str> = rastrum_core::instruments::INSTRUMENTS.iter().filter(|i| rastrum_core::fretted::family_of(i.id) == Some(*fam)).map(|i| i.id).collect();
-            serde_json::json!({ "family": fam, "name": name, "strings": strings, "instruments": users })
+            serde_json::json!({ "family": fam, "name": name, "strings": strings, "instruments": users, "bowed": rastrum_core::fretted::is_bowed(fam) })
         })
         .collect();
     serde_json::to_vec(&list).map_err(|e| e.to_string())
@@ -593,6 +593,7 @@ mod tests {
         let papers: serde_json::Value = serde_json::from_slice(&papers_impl().unwrap()).unwrap();
         assert!(papers.as_array().unwrap().iter().any(|p| p["name"] == "a4" && p["width"] == 210.0));
         let tunings: serde_json::Value = serde_json::from_slice(&tunings_impl().unwrap()).unwrap();
+        assert!(tunings.as_array().unwrap().iter().any(|t| t["name"] == "viennese" && t["bowed"] == true));
         assert!(tunings.as_array().unwrap().iter().any(|t| t["instruments"].as_array().unwrap().iter().any(|i| i == "guitar")));
         let insts: serde_json::Value = serde_json::from_slice(&instruments_impl().unwrap()).unwrap();
         assert!(insts.as_array().unwrap().iter().any(|i| i["id"] == "clarinet" && i["transposition"] == "− M2"), "{insts}");

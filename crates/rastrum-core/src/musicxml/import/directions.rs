@@ -205,6 +205,24 @@ pub(super) fn read(n: Node, first: bool, lost: &mut Lost) -> Vec<Say> {
                 Some("stop" | "discontinue") => out.push(Say::Mark("#pedup".into())),
                 _ => {}
             },
+            "scordatura" => {
+                let mut open: Vec<(u8, String)> = t
+                    .all("accord")
+                    .filter_map(|a| {
+                        let alter = a.number::<f64>("tuning-alter").unwrap_or(0.0).round() as i8;
+                        let acc = if alter == 0 { String::new() } else { crate::pitch::spell_alter(alter) };
+                        Some((a.attribute("string")?.parse().ok()?, format!("{}{acc}{}", a.value("tuning-step")?, a.value("tuning-octave")?)))
+                    })
+                    .collect();
+                // String 1 is the highest.
+                open.sort_by_key(|o| std::cmp::Reverse(o.0));
+                let text = open.iter().map(|o| o.1.clone()).collect::<Vec<_>>().join(" ");
+                let whole = open.iter().rev().zip(1..).all(|(o, n)| o.0 == n);
+                match crate::fretted::Tuning::parse(&text, 24) {
+                    Ok(_) if whole => out.push(Say::Here(format!("#tuning(strings: \"{text}\")"))),
+                    _ => lost.add("tuning that does not give every string", "tunings that do not give every string"),
+                }
+            }
             "harp-pedals" => {
                 let pedal = |step: char| {
                     let p = t.all("pedal-tuning").find(|p| p.value("pedal-step").is_some_and(|s| s.starts_with(step)));
@@ -215,7 +233,7 @@ pub(super) fn read(n: Node, first: bool, lost: &mut Lost) -> Vec<Say> {
                 out.push(Say::Here(format!("#pedals(\"{} | {}\")", side("DCB"), side("EFGA"))));
             }
             "words" => {}
-            "damp" | "damp-all" | "eyeglasses" | "string-mute" | "scordatura" | "image" | "principal-voice" | "percussion" | "accordion-registration" | "staff-divide" | "symbol" | "other-direction" => {
+            "damp" | "damp-all" | "eyeglasses" | "string-mute" | "image" | "principal-voice" | "percussion" | "accordion-registration" | "staff-divide" | "symbol" | "other-direction" => {
                 lost.add("sign or picture that Rastrum does not have", "signs and pictures that Rastrum does not have")
             }
             _ => {}

@@ -49,6 +49,7 @@ pub mod tweak;
 pub mod usage;
 
 mod condense;
+pub(crate) mod scordatura;
 mod cues;
 mod divisi;
 mod draft;
